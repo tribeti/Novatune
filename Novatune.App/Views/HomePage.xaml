@@ -5,6 +5,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:local="using:Novatune.App.Views"
+    xmlns:viz="using:Novatune.App.Visualizer"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     xmlns:models="using:Novatune.App.Models"
     NavigationCacheMode="Required"
@@ -74,5 +75,8 @@
                     SelectedTrack="{x:Bind ViewModel.CurrentTrack, Mode=OneWay}" />
             </RelativePanel>
         </SplitView.Pane>
+        <SplitView.Content>
+            <viz:VisualizerControl />
+        </SplitView.Content>
     </SplitView>
 </Page>

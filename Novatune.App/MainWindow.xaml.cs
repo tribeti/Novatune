@@ -43,6 +43,12 @@ public sealed partial class MainWindow : Window
         // window
         this.AppWindow.SetIcon("Assets/icon.ico");
         this.AppWindow.SetTaskbarIcon("Assets/icon.ico");
+        // visualizer capture pauses while the window is hidden or minimized
+        this.AppWindow.Changed += (w, e) =>
+        {
+            if (e.DidVisibilityChange)
+                App.Current.Services.GetService<Visualizer.AudioCaptureService>()?.SetWindowVisible(w.IsVisible);
+        };
         this.CenterOnScreen();
         var manager = WindowManager.Get(this);
         manager.MinWidth = 800;
@@ -360,10 +366,13 @@ public sealed partial class MainWindow : Window
         }
     }
 
+    private string? _defaultRenderId;
+
     private async void Output_Box_Loaded(object _, RoutedEventArgs e)
     {
         var devices = await DeviceInformation.FindAllAsync(MediaDevice.GetAudioRenderSelector());
         var defaultId = MediaDevice.GetDefaultAudioRenderId(AudioDeviceRole.Default);
+        _defaultRenderId = defaultId;
         ComboBoxItem? defaultItem = null;
 
         if (Output_Box.Items.Count <= 0)
@@ -391,7 +400,12 @@ public sealed partial class MainWindow : Window
     private void Output_Box_SelectionChanged(object _, SelectionChangedEventArgs e)
     {
         if (Output_Box.SelectedItem is ComboBoxItem { Tag: DeviceInformation device })
+        {
             ViewModel.MediaPlayer.AudioDevice = device;
+            // visualizer follows the selected output; null keeps it tracking the system default
+            App.Current.Services.GetService<Visualizer.AudioCaptureService>()?
+                .SetDevice(string.Equals(device.Id, _defaultRenderId, StringComparison.OrdinalIgnoreCase) ? null : device.Id);
+        }
     }
 
     private void PlaybackSpeedSlider_ValueChanged(object _, RangeBaseValueChangedEventArgs e) => ViewModel.MediaPlayer.PlaybackSession.PlaybackRate = PlaybackSpeedSlider.Value;
