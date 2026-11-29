@@ -482,4 +482,7 @@ Please include these details when reporting this issue.</value>
   <data name="VizStyleWaveform.Text" xml:space="preserve">
     <value>Waveform</value>
   </data>
+  <data name="VizStyleRadialBlob.Text" xml:space="preserve">
+    <value>Radial wave</value>
+  </data>
 </root>

@@ -155,12 +155,27 @@ public sealed class AudioCaptureService
             capture.DataAvailable += (buffer, _, _, _) => OnDataAvailable(capture.WaveFormat, buffer);
             capture.RecordingStopped += OnRecordingStopped;
 
+            bool stale;
             lock (_gate)
             {
-                _capture = capture;
-                _device = device;
-                _activeDeviceId = device.ID;
-                _starting = false;
+                stale = _deviceId != deviceId;
+                if (stale)
+                    _starting = false;
+                else
+                {
+                    _capture = capture;
+                    _device = device;
+                    _activeDeviceId = device.ID;
+                    _starting = false;
+                }
+            }
+            if (stale)
+            {
+                capture.RecordingStopped -= OnRecordingStopped;
+                capture.Dispose();
+                device.Dispose();
+                ScheduleRetry(InitialRetryDelayMs);
+                return;
             }
         }
         catch (Exception ex)
@@ -273,7 +288,13 @@ public sealed class AudioCaptureService
         if (handler is null)
             return;
 
-        if (wf.Encoding != WaveFormatEncoding.IeeeFloat)
+        bool isFloat32 =
+            wf.Encoding == WaveFormatEncoding.IeeeFloat && wf.BitsPerSample == 32
+            || wf.Encoding == WaveFormatEncoding.Extensible
+                && wf is WaveFormatExtensible ext
+                && ext.SubFormat == AudioMediaSubtypes.MEDIASUBTYPE_IEEE_FLOAT
+                && wf.BitsPerSample == 32;
+        if (!isFloat32)
             return;
 
         int channels = wf.Channels;
@@ -308,7 +329,6 @@ public sealed class AudioCaptureService
         MMDevice? device = null;
         lock (_gate)
         {
-            // a stale stop event from an old capture must not clear the active one
             if (ReferenceEquals(_capture, capture))
             {
                 _capture = null;

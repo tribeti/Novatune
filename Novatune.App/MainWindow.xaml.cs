@@ -392,7 +392,7 @@ public sealed partial class MainWindow : Window
                 Output_Box.Items.Add(item);
 
                 if (defaultItem is null &&
-                    string.Equals(captureService?.ResolveEndpointId(device.Id), defaultId, StringComparison.OrdinalIgnoreCase))
+                    string.Equals(device.Id, defaultId, StringComparison.OrdinalIgnoreCase))
                 {
                     defaultItem = item;
                 }
@@ -409,8 +409,9 @@ public sealed partial class MainWindow : Window
         {
             ViewModel.MediaPlayer.AudioDevice = device;
             var captureService = App.Current.Services.GetService<Visualizer.AudioCaptureService>();
-            var endpointId = captureService?.ResolveEndpointId(device.Id);
-            captureService?.SetDevice(string.Equals(endpointId, _defaultRenderId, StringComparison.OrdinalIgnoreCase) ? null : endpointId);
+            var isDefault = string.Equals(device.Id, _defaultRenderId, StringComparison.OrdinalIgnoreCase);
+            var endpointId = isDefault ? null : captureService?.ResolveEndpointId(device.Id);
+            captureService?.SetDevice(endpointId);
         }
     }
 

@@ -482,4 +482,7 @@ Vui lòng kèm các thông tin trên khi báo lỗi.</value>
   <data name="VizStyleWaveform.Text" xml:space="preserve">
     <value>Đường sóng</value>
   </data>
+  <data name="VizStyleRadialBlob.Text" xml:space="preserve">
+    <value>Sóng tròn</value>
+  </data>
 </root>

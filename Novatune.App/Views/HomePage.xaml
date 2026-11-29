@@ -76,7 +76,7 @@
             </RelativePanel>
         </SplitView.Pane>
         <SplitView.Content>
-            <viz:VisualizerControl />
+            <viz:VisualizerControl AutomationProperties.AutomationId="VizSurface" />
         </SplitView.Content>
     </SplitView>
 </Page>

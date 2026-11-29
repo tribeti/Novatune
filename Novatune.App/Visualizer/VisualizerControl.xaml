@@ -15,22 +15,32 @@
                 Tag="Bars"
                 GroupName="VizStyle"
                 IsChecked="True"
-                Click="Style_Click" />
+                Click="Style_Click"
+                AutomationProperties.AutomationId="VizStyleBars" />
             <RadioMenuFlyoutItem
                 x:Uid="VizStyleCircular"
                 Tag="Circular"
                 GroupName="VizStyle"
-                Click="Style_Click" />
+                Click="Style_Click"
+                AutomationProperties.AutomationId="VizStyleCircular" />
             <RadioMenuFlyoutItem
                 x:Uid="VizStyleWaveform"
                 Tag="Waveform"
                 GroupName="VizStyle"
-                Click="Style_Click" />
+                Click="Style_Click"
+                AutomationProperties.AutomationId="VizStyleWaveform" />
+            <RadioMenuFlyoutItem
+                x:Uid="VizStyleRadialBlob"
+                Tag="RadialBlob"
+                GroupName="VizStyle"
+                Click="Style_Click"
+                AutomationProperties.AutomationId="VizStyleRadialBlob" />
         </MenuFlyout>
     </UserControl.ContextFlyout>
 
     <canvas:CanvasControl
         x:Name="Canvas"
         ClearColor="Transparent"
-        Draw="Canvas_Draw" />
+        Draw="Canvas_Draw"
+        AutomationProperties.AutomationId="VizCanvas" />
 </UserControl>

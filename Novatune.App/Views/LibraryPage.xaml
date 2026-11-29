@@ -51,7 +51,8 @@
                                 Background="Transparent"
                                 Click="PlaylistItem_Click"
                                 DataContext="{x:Bind}"
-                                ToolTipService.ToolTip="{x:Bind Title}">
+                                ToolTipService.ToolTip="{x:Bind Title}"
+                                AutomationProperties.Name="{x:Bind Title}">
                                 <Button.ContextFlyout>
                                     <MenuFlyout>
                                         <MenuFlyoutItem

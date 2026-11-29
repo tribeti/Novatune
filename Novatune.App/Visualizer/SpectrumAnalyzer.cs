@@ -15,12 +15,12 @@ public sealed class SpectrumAnalyzer
     public const int WavePoints = 128;
 
     private const int FftSize = 2048;
-    private const int FftM = 11;                     // log2(FftSize)
-    private const int Hop = 512;                     // analyze every 512 samples (~11 ms at 48 kHz)
+    private const int FftM = 11;
+    private const int Hop = 512;
     private const float MinFreq = 30f, MaxFreq = 16000f;
-    private const float MinDb = -62f, DbRange = 54f; // dB window mapped to 0..1
-    private const float HighBoostDb = 14f;           // tilt so highs are visible next to bass
-    private const float FallPerAnalysis = 0.015f;    // bar fall speed between analyses
+    private const float MinDb = -62f, DbRange = 54f;
+    private const float HighBoostDb = 14f;
+    private const float FallPerAnalysis = 0.015f;
     private const float BeatThreshold = 0.32f;
     private const int BeatCooldownMs = 220;
 
@@ -28,10 +28,10 @@ public sealed class SpectrumAnalyzer
     {
         public static readonly Frame Empty = new() { Bands = new float[BandCount], Wave = new float[WavePoints] };
 
-        public required float[] Bands { get; init; }   // 0..1 per band
-        public required float[] Wave { get; init; }    // raw mono samples, roughly -1..1
+        public required float[] Bands { get; init; }
+        public required float[] Wave { get; init; }
         public float Rms { get; init; }
-        public float Beat { get; init; }               // 1 on a detected beat, decays toward 0
+        public float Beat { get; init; }
     }
 
     private readonly float[] _ring = new float[FftSize * 2];
@@ -40,7 +40,7 @@ public sealed class SpectrumAnalyzer
     private int _sampleRate;
     private readonly Complex[] _fft = new Complex[FftSize];
     private readonly float[] _hann = new float[FftSize];
-    private int[] _bandStart = [];                   // per-band fft bin edges
+    private int[] _bandStart = [];
     private readonly float[] _bands = new float[BandCount];
     private readonly float[] _wave = new float[WavePoints];
     private float _beat, _prevBass;
@@ -62,13 +62,12 @@ public sealed class SpectrumAnalyzer
         if (_sampleRate != sampleRate)
         {
             _sampleRate = sampleRate;
-            _bandStart = [];        // band edges depend on the sample rate
+            _bandStart = [];
             _ringStart = 0;
-            _ringCount = 0;         // drop PCM buffered at the old rate
+            _ringCount = 0;
             _pending = 0;
         }
 
-        // write in Hop-sized steps so every Analyze sees a window advanced by one hop
         int offset = 0;
         while (offset < count)
         {
@@ -107,7 +106,7 @@ public sealed class SpectrumAnalyzer
         }
         for (int b = 1; b <= BandCount; b++)
             if (edges[b] <= edges[b - 1])
-                edges[b] = Math.Min(FftSize / 2, edges[b - 1] + 1); // one bin minimum, but never past nyquist
+                edges[b] = Math.Min(FftSize / 2, edges[b - 1] + 1);
 
         Debug.Assert(edges[BandCount] <= FftSize / 2, "band mapping exceeds nyquist - check sample rate");
         _bandStart = edges;
@@ -130,7 +129,7 @@ public sealed class SpectrumAnalyzer
 
         for (int b = 0; b < BandCount; b++)
         {
-            float peak = 0f;    // empty range (clamped duplicate band) just yields peak 0 and decays
+            float peak = 0f;
             for (int bin = _bandStart[b]; bin < _bandStart[b + 1]; bin++)
             {
                 float re = _fft[bin].X, im = _fft[bin].Y;
@@ -151,7 +150,6 @@ public sealed class SpectrumAnalyzer
         }
         float rms = MathF.Sqrt(sumSq / FftSize);
 
-        // beat: rising bass energy with a cooldown
         float bass = 0f;
         for (int b = 0; b < 8; b++)
             bass += _bands[b];
@@ -165,7 +163,6 @@ public sealed class SpectrumAnalyzer
         _prevBass = bass;
         _beat *= 0.9f;
 
-        // waveform: WavePoints samples over the newest window
         int waveSpan = Math.Min(_ringCount, FftSize);
         float stride = waveSpan / (float) WavePoints;
         int waveStart = start + FftSize - waveSpan;
