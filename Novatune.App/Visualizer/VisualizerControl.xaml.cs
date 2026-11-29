@@ -226,7 +226,7 @@ public sealed partial class VisualizerControl : UserControl
     private void DrawWaveform(CanvasDrawingSession session, float w, float h, SpectrumAnalyzer.Frame frame, float level)
     {
         float mid = h / 2f;
-        float amplitude = h * (0.08f + 0.30f * level);
+        float amplitude = h * (_playing ? 0.08f + 0.30f * level : 0f);
         var wave = frame.Wave;
         float stepX = w / (SpectrumAnalyzer.WavePoints - 1);
         using var pb = new CanvasPathBuilder(session);

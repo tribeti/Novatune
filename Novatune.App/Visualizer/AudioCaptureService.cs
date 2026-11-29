@@ -215,7 +215,9 @@ public sealed class AudioCaptureService
                 _retryDelayMs = InitialRetryDelayMs;
                 stale = _generation != generation;
             }
-            if (stale)
+            if (!IsWanted())
+                StopCapture();
+            else if (stale)
                 RestartAfterDelay(InitialRetryDelayMs);
         }
         catch (Exception ex)
