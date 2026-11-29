@@ -30,7 +30,6 @@ public sealed class SpectrumAnalyzer
 
         public required float[] Bands { get; init; }
         public required float[] Wave { get; init; }
-        public float Rms { get; init; }
         public float Beat { get; init; }
     }
 
@@ -142,14 +141,6 @@ public sealed class SpectrumAnalyzer
             _bands[b] = v > _bands[b] ? v : Math.Max(0f, _bands[b] - FallPerAnalysis);
         }
 
-        float sumSq = 0f;
-        for (int i = 0; i < FftSize; i++)
-        {
-            float sample = _ring[(start + i) % _ring.Length];
-            sumSq += sample * sample;
-        }
-        float rms = MathF.Sqrt(sumSq / FftSize);
-
         float bass = 0f;
         for (int b = 0; b < 8; b++)
             bass += _bands[b];
@@ -176,7 +167,6 @@ public sealed class SpectrumAnalyzer
         {
             Bands = (float[]) _bands.Clone(),
             Wave = (float[]) _wave.Clone(),
-            Rms = rms,
             Beat = _beat,
         };
     }

@@ -377,7 +377,6 @@ public sealed partial class MainWindow : Window
         var devices = await DeviceInformation.FindAllAsync(MediaDevice.GetAudioRenderSelector());
         var defaultId = MediaDevice.GetDefaultAudioRenderId(AudioDeviceRole.Default);
         _defaultRenderId = defaultId;
-        var captureService = App.Current.Services.GetService<Visualizer.AudioCaptureService>();
         ComboBoxItem? defaultItem = null;
 
         if (Output_Box.Items.Count <= 0)
@@ -410,8 +409,16 @@ public sealed partial class MainWindow : Window
             ViewModel.MediaPlayer.AudioDevice = device;
             var captureService = App.Current.Services.GetService<Visualizer.AudioCaptureService>();
             var isDefault = string.Equals(device.Id, _defaultRenderId, StringComparison.OrdinalIgnoreCase);
-            var endpointId = isDefault ? null : captureService?.ResolveEndpointId(device.Id);
-            captureService?.SetDevice(endpointId);
+            if (isDefault)
+            {
+                captureService?.SetDevice(null);
+            }
+            else
+            {
+                var endpointId = captureService?.ResolveEndpointId(device.Id);
+                if (endpointId is not null)
+                    captureService?.SetDevice(endpointId);
+            }
         }
     }
 

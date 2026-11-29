@@ -8,7 +8,6 @@ using Microsoft.UI.Xaml.Media;
 using Novatune.App.ViewModels;
 using System;
 using System.ComponentModel;
-using System.Numerics;
 using Windows.UI;
 
 namespace Novatune.App.Visualizer;
@@ -18,7 +17,7 @@ public enum VizStyle
     Bars,
     Circular,
     Waveform,
-    RadialBlob,
+    None,
 }
 
 /// <summary>
@@ -122,6 +121,9 @@ public sealed partial class VisualizerControl : UserControl
         foreach (float v in _display)
             if (v > 0.005f)
                 return false;
+        foreach (float v in _peaks)
+            if (v > 0.004f)
+                return false;
         return true;
     }
 
@@ -151,14 +153,13 @@ public sealed partial class VisualizerControl : UserControl
 
         switch (_style)
         {
+            case VizStyle.None:
+                break; // draws nothing, like the other modes just switch
             case VizStyle.Circular:
                 DrawCircular(args.DrawingSession, w, h, frame);
                 break;
             case VizStyle.Waveform:
                 DrawWaveform(args.DrawingSession, w, h, frame, level);
-                break;
-            case VizStyle.RadialBlob:
-                DrawRadialBlob(args.DrawingSession, w, h, frame);
                 break;
             default:
                 DrawBars(args.DrawingSession, w, h);
@@ -225,7 +226,6 @@ public sealed partial class VisualizerControl : UserControl
     private void DrawWaveform(CanvasDrawingSession session, float w, float h, SpectrumAnalyzer.Frame frame, float level)
     {
         float mid = h / 2f;
-        // amplitude floor keeps the ribbon alive when quiet
         float amplitude = h * (0.08f + 0.30f * level);
         var wave = frame.Wave;
         float stepX = w / (SpectrumAnalyzer.WavePoints - 1);
@@ -242,50 +242,6 @@ public sealed partial class VisualizerControl : UserControl
         session.DrawGeometry(geo, WithAlpha(c, 45), 6f);
         session.DrawGeometry(geo, c, 2f);
         session.DrawLine(0f, mid, w, mid, WithAlpha(c, 70), 1f);
-    }
-
-    private void DrawRadialBlob(CanvasDrawingSession session, float w, float h, SpectrumAnalyzer.Frame frame)
-    {
-        float cx = w / 2f, cy = h / 2f;
-        float minDim = MathF.Min(w, h);
-        float beat = frame.Beat;
-        _rotation += 0.002f;
-        // mirrored bands keep the blob symmetric and seamless around the circle
-        int n = SpectrumAnalyzer.BandCount * 2;
-        float step = 2f * MathF.PI / n;
-        float baseR = minDim * (0.22f + beat * 0.015f);
-        float amp = minDim * 0.13f;
-
-        var pts = new Vector2[n];
-        float level = 0f;
-        for (int k = 0; k < n; k++)
-        {
-            float v = _display[k < SpectrumAnalyzer.BandCount ? k : n - 1 - k];
-            level += v;
-            float r = baseR + v * amp;
-            float angle = k * step + _rotation;
-            pts[k] = new Vector2(cx + MathF.Cos(angle) * r, cy + MathF.Sin(angle) * r);
-        }
-        level = Math.Clamp(level / n * 1.6f, 0f, 1f);
-        using var geo = SmoothClosedPath(session, pts);
-        session.FillGeometry(geo, WithAlpha(LerpColor(level), 30));
-        session.DrawGeometry(geo, WithAlpha(LerpColor(level), (byte) (25 + beat * 70)), 7f);
-        session.DrawGeometry(geo, LerpColor(level), 2f);
-    }
-
-    private static CanvasGeometry SmoothClosedPath(CanvasDrawingSession session, Vector2[] pts)
-    {
-        using var pb = new CanvasPathBuilder(session);
-        int n = pts.Length;
-        pb.BeginFigure((pts[0].X + pts[1].X) / 2f, (pts[0].Y + pts[1].Y) / 2f);
-        for (int i = 0; i < n; i++)
-        {
-            var c = pts[i];
-            var m = pts[(i + 1) % n];
-            pb.AddQuadraticBezier(c, new Vector2((c.X + m.X) / 2f, (c.Y + m.Y) / 2f));
-        }
-        pb.EndFigure(CanvasFigureLoop.Closed);
-        return CanvasGeometry.CreatePath(pb);
     }
 
     private static Color WithAlpha(Color c, byte a) => Color.FromArgb(a, c.R, c.G, c.B);

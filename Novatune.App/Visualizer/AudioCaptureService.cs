@@ -25,6 +25,7 @@ public sealed class AudioCaptureService
     private WasapiRecorder? _capture;
     private MMDevice? _device;
     private bool _starting;
+    private int _generation;
     private CancellationTokenSource? _retryCts;
     private int _retryDelayMs = InitialRetryDelayMs;
     private string? _activeDeviceId;
@@ -47,7 +48,11 @@ public sealed class AudioCaptureService
             return;
         bool restart;
         lock (_gate)
+        {
             restart = _deviceId is null && args.Id != _activeDeviceId;
+            if (restart)
+                _generation++;
+        }
         if (restart && IsWanted())
             RestartAfterDelay(InitialRetryDelayMs);
     }
@@ -88,6 +93,8 @@ public sealed class AudioCaptureService
         {
             changed = deviceId != _deviceId;
             _deviceId = deviceId;
+            if (changed)
+                _generation++;
         }
         if (changed && IsWanted())
             RestartAfterDelay(InitialRetryDelayMs);
@@ -130,6 +137,7 @@ public sealed class AudioCaptureService
     private void StartCapture()
     {
         string? deviceId;
+        int generation;
         lock (_gate)
         {
             if (_capture is not null || _starting)
@@ -138,6 +146,7 @@ public sealed class AudioCaptureService
                 return;
             _starting = true;
             deviceId = _deviceId;
+            generation = _generation;
         }
 
         MMDevice? device = null;
@@ -158,7 +167,8 @@ public sealed class AudioCaptureService
             bool stale;
             lock (_gate)
             {
-                stale = _deviceId != deviceId;
+                // _generation bumps on every accepted device change
+                stale = _generation != generation;
                 if (stale)
                     _starting = false;
                 else
@@ -194,11 +204,19 @@ public sealed class AudioCaptureService
             {
                 Untrack(capture);
                 Task.Run(() => { capture.Dispose(); device.Dispose(); });
+                if (IsWanted())
+                    StartCapture();
                 return;
             }
             capture.StartRecording();
+            bool stale;
             lock (_gate)
+            {
                 _retryDelayMs = InitialRetryDelayMs;
+                stale = _generation != generation;
+            }
+            if (stale)
+                RestartAfterDelay(InitialRetryDelayMs);
         }
         catch (Exception ex)
         {
@@ -265,7 +283,8 @@ public sealed class AudioCaptureService
         {
             try
             { await Task.Delay(delayMs, cts.Token); }
-            catch (OperationCanceledException) { return; }
+            // a disposed cts from a racing CancelPendingRetry must not kill the pending recovery
+            catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException) { return; }
             if (IsWanted())
                 StartCapture();
         });

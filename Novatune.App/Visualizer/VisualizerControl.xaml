@@ -30,11 +30,11 @@
                 Click="Style_Click"
                 AutomationProperties.AutomationId="VizStyleWaveform" />
             <RadioMenuFlyoutItem
-                x:Uid="VizStyleRadialBlob"
-                Tag="RadialBlob"
+                x:Uid="VizStyleNone"
+                Tag="None"
                 GroupName="VizStyle"
                 Click="Style_Click"
-                AutomationProperties.AutomationId="VizStyleRadialBlob" />
+                AutomationProperties.AutomationId="VizStyleNone" />
         </MenuFlyout>
     </UserControl.ContextFlyout>
 
