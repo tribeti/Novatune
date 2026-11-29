@@ -1,8 +1,10 @@
-using System;
-using System.Diagnostics;
-using System.Threading.Tasks;
 using NAudio.CoreAudioApi;
 using NAudio.Wave;
+using System;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Threading;
+using System.Threading.Tasks;
 using Windows.Media.Devices;
 
 namespace Novatune.App.Visualizer;
@@ -15,13 +17,20 @@ namespace Novatune.App.Visualizer;
 /// </summary>
 public sealed class AudioCaptureService
 {
+    private const int InitialRetryDelayMs = 300;
+    private const int MaxRetryDelayMs = 8000;
+
     private readonly MMDeviceEnumerator _enumerator = new();
-    private readonly object _gate = new();
-    private WasapiLoopbackCapture? _capture;
+    private readonly Lock _gate = new();
+    private WasapiRecorder? _capture;
+    private MMDevice? _device;
+    private bool _starting;
+    private CancellationTokenSource? _retryCts;
+    private int _retryDelayMs = InitialRetryDelayMs;
     private string? _activeDeviceId;
-    private string? _deviceId;              // null = follow the system default render device
-    private float[] _scratch = [];          // reused mono buffer between events
-    private bool _requested;                // visualizer is playing + loaded
+    private string? _deviceId;
+    private float[] _scratch = [];
+    private bool _requested;
     private bool _windowVisible = true;
 
     /// <summary>(mono floats, frame count, sample rate) - the buffer is reused, do not retain it.</summary>
@@ -34,11 +43,13 @@ public sealed class AudioCaptureService
 
     private void OnSystemDefaultChanged(object sender, DefaultAudioRenderDeviceChangedEventArgs args)
     {
-        if (args.Role != AudioDeviceRole.Default) return;
+        if (args.Role != AudioDeviceRole.Default)
+            return;
         bool restart;
-        lock (_gate) restart = _deviceId is null && args.Id != _activeDeviceId;
+        lock (_gate)
+            restart = _deviceId is null && args.Id != _activeDeviceId;
         if (restart && IsWanted())
-            RestartAfterDelay(300);
+            RestartAfterDelay(InitialRetryDelayMs);
     }
 
     public void SetRequested(bool requested)
@@ -49,7 +60,10 @@ public sealed class AudioCaptureService
             _requested = requested;
             start = requested && _windowVisible;
         }
-        if (start) StartCapture(); else StopCapture();
+        if (start)
+            StartCapture();
+        else
+            StopCapture();
     }
 
     public void SetWindowVisible(bool visible)
@@ -60,7 +74,10 @@ public sealed class AudioCaptureService
             _windowVisible = visible;
             start = _requested && visible;
         }
-        if (start) StartCapture(); else StopCapture();
+        if (start)
+            StartCapture();
+        else
+            StopCapture();
     }
 
     /// <summary>null = follow the system default render device.</summary>
@@ -73,71 +90,135 @@ public sealed class AudioCaptureService
             _deviceId = deviceId;
         }
         if (changed && IsWanted())
-            RestartAfterDelay(300);
+            RestartAfterDelay(InitialRetryDelayMs);
+    }
+
+    /// <summary>
+    /// Maps a WinRT DeviceInformation.Id (a device-interface path) to the IMMDevice endpoint
+    /// ID string MMDeviceEnumerator.GetDevice expects. Endpoint IDs are opaque, so match by
+    /// equality or containment against the enumerated render endpoints.
+    /// </summary>
+    public string? ResolveEndpointId(string deviceInformationId)
+    {
+        try
+        {
+            using var endpoints = _enumerator.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active);
+            foreach (var endpoint in endpoints)
+            {
+                string id;
+                try
+                { id = endpoint.ID; }
+                finally { endpoint.Dispose(); }
+                if (string.Equals(id, deviceInformationId, StringComparison.OrdinalIgnoreCase) ||
+                    deviceInformationId.Contains(id, StringComparison.OrdinalIgnoreCase))
+                    return id;
+            }
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"Visualizer endpoint resolution failed: {ex.Message}");
+        }
+        return null;
     }
 
     private bool IsWanted()
     {
-        lock (_gate) return _requested && _windowVisible;
+        lock (_gate)
+            return _requested && _windowVisible;
     }
 
     private void StartCapture()
     {
-        WasapiLoopbackCapture capture;
+        string? deviceId;
+        lock (_gate)
+        {
+            if (_capture is not null || _starting)
+                return;
+            if (!(_requested && _windowVisible))
+                return;
+            _starting = true;
+            deviceId = _deviceId;
+        }
+
+        MMDevice? device = null;
+        WasapiRecorder? capture = null;
         try
         {
-            string? deviceId;
-            lock (_gate)
-            {
-                if (_capture is not null) return;   // already capturing, or stopping (RecordingStopped retries)
-                deviceId = _deviceId;
-            }
-
-            MMDevice device = deviceId is null
+            device = deviceId is null
                 ? _enumerator.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia)
                 : _enumerator.GetDevice(deviceId);
 
-            capture = new WasapiLoopbackCapture(device);
-            capture.DataAvailable += OnDataAvailable;
+            capture = new WasapiRecorderBuilder()
+                .WithLoopbackCapture()
+                .WithDevice(device)
+                .Build();
+            capture.DataAvailable += (buffer, _, _, _) => OnDataAvailable(capture.WaveFormat, buffer);
             capture.RecordingStopped += OnRecordingStopped;
 
             lock (_gate)
             {
                 _capture = capture;
+                _device = device;
                 _activeDeviceId = device.ID;
+                _starting = false;
             }
         }
         catch (Exception ex)
         {
             Debug.WriteLine($"Visualizer capture init failed: {ex.Message}");
+            lock (_gate)
+                _starting = false;
+            device?.Dispose();
+            ScheduleRetryWithBackoff();
             return;
         }
 
         try
         {
+            if (!IsWanted())
+            {
+                Untrack(capture);
+                Task.Run(() => { capture.Dispose(); device.Dispose(); });
+                return;
+            }
             capture.StartRecording();
+            lock (_gate)
+                _retryDelayMs = InitialRetryDelayMs;
         }
         catch (Exception ex)
         {
             Debug.WriteLine($"Visualizer capture start failed: {ex.Message}");
-            lock (_gate)
+            Untrack(capture);
+            Task.Run(() => { capture.Dispose(); device.Dispose(); });
+            ScheduleRetryWithBackoff();
+        }
+    }
+
+    private void Untrack(WasapiRecorder capture)
+    {
+        lock (_gate)
+        {
+            if (ReferenceEquals(_capture, capture))
             {
-                if (ReferenceEquals(_capture, capture)) _capture = null;
+                _capture = null;
+                _device = null;
             }
-            capture.Dispose();
         }
     }
 
     private void StopCapture()
     {
-        WasapiLoopbackCapture? capture;
-        lock (_gate) capture = _capture;
-        if (capture is null) return;
+        CancelPendingRetry();
+        WasapiRecorder? capture;
+        lock (_gate)
+            capture = _capture;
+        if (capture is null)
+            return;
 
-        // StopRecording is async (flag + thread join); do it off the UI thread.
         Task.Run(() =>
         {
-            try { capture.StopRecording(); }
+            try
+            { capture.StopRecording(); }
             catch (Exception ex) { Debug.WriteLine($"Visualizer capture stop failed: {ex.Message}"); }
         });
     }
@@ -145,38 +226,76 @@ public sealed class AudioCaptureService
     private void RestartAfterDelay(int delayMs)
     {
         StopCapture();
-        _ = Task.Delay(delayMs).ContinueWith(_ =>
+        ScheduleRetry(delayMs);
+    }
+
+    private void ScheduleRetryWithBackoff()
+    {
+        int delayMs;
+        lock (_gate)
         {
-            if (IsWanted()) StartCapture();
+            _retryDelayMs = Math.Min(_retryDelayMs * 2, MaxRetryDelayMs);
+            delayMs = _retryDelayMs;
+        }
+        ScheduleRetry(delayMs);
+    }
+
+    private void ScheduleRetry(int delayMs)
+    {
+        CancelPendingRetry();
+        var cts = new CancellationTokenSource();
+        lock (_gate)
+            _retryCts = cts;
+        _ = Task.Run(async () =>
+        {
+            try
+            { await Task.Delay(delayMs, cts.Token); }
+            catch (OperationCanceledException) { return; }
+            if (IsWanted())
+                StartCapture();
         });
     }
 
-    private void OnDataAvailable(object? sender, WaveInEventArgs e)
+    private void CancelPendingRetry()
+    {
+        CancellationTokenSource? cts;
+        lock (_gate)
+        { cts = _retryCts; _retryCts = null; }
+        if (cts is null)
+            return;
+        cts.Cancel();
+        cts.Dispose();
+    }
+
+    private void OnDataAvailable(WaveFormat wf, ReadOnlySpan<byte> buffer)
     {
         var handler = MonoChunkAvailable;
-        if (handler is null) return;
+        if (handler is null)
+            return;
 
-        var capture = (WasapiLoopbackCapture)sender!;
-        var wf = capture.WaveFormat;
-        if (wf.Encoding != WaveFormatEncoding.IeeeFloat) return;    // mix format is float; guard anyway
+        if (wf.Encoding != WaveFormatEncoding.IeeeFloat)
+            return;
 
         int channels = wf.Channels;
-        int frames = e.BytesRecorded / (4 * channels);
-        if (frames <= 0) return;
+        int frames = buffer.Length / (4 * channels);
+        if (frames <= 0)
+            return;
 
         float[] mono;
         lock (_gate)
         {
-            if (_scratch.Length < frames) _scratch = new float[frames];
+            if (_scratch.Length < frames)
+                _scratch = new float[frames];
             mono = _scratch;
         }
 
-        var buffer = new WaveBuffer(e.Buffer);                      // overlays bytes as floats, no copy
+        var samples = MemoryMarshal.Cast<byte, float>(buffer);
         for (int f = 0; f < frames; f++)
         {
             float sum = 0f;
             int baseIndex = f * channels;
-            for (int c = 0; c < channels; c++) sum += buffer.FloatBuffer[baseIndex + c];
+            for (int c = 0; c < channels; c++)
+                sum += samples[baseIndex + c];
             mono[f] = sum / channels;
         }
 
@@ -185,23 +304,33 @@ public sealed class AudioCaptureService
 
     private void OnRecordingStopped(object? sender, StoppedEventArgs e)
     {
-        WasapiLoopbackCapture? capture;
+        var capture = (WasapiRecorder) sender!;
+        MMDevice? device = null;
         lock (_gate)
         {
-            capture = _capture;
-            _capture = null;
+            // a stale stop event from an old capture must not clear the active one
+            if (ReferenceEquals(_capture, capture))
+            {
+                _capture = null;
+                device = _device;
+                _device = null;
+            }
         }
-        if (capture is not null)
-            Task.Run(capture.Dispose);
+        Task.Run(() =>
+        {
+            capture.Dispose();
+            device?.Dispose();
+        });
 
         if (e.Exception is not null)
             Debug.WriteLine($"Visualizer capture stopped: {e.Exception.Message}");
 
-        if (!IsWanted()) return;
+        if (!IsWanted())
+            return;
         if (e.Exception is not null)
-            RestartAfterDelay(500);     // device invalidated etc. - retry on a fresh device
+            RestartAfterDelay(500);
         else
-            StartCapture();             // our start was skipped while the previous capture was stopping
+            StartCapture();
     }
 
 }

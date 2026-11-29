@@ -46,6 +46,12 @@
     <Color x:Key="AccentRoseDark2">#7A254F</Color>
     <Color x:Key="AccentRoseDark3">#511935</Color>
 
+    <!--  visualizer ramp (deep violet -> cyan), per theme; selected in code by ActualTheme  -->
+    <Color x:Key="VizColorLow">#5B21B6</Color>
+    <Color x:Key="VizColorHigh">#22D3EE</Color>
+    <Color x:Key="VizColorLowLight">#5B21B6</Color>
+    <Color x:Key="VizColorHighLight">#0891B2</Color>
+
     <!--  swatch brushes for the SettingPage selector  -->
     <SolidColorBrush x:Key="AccentFluentBlueBrush" Color="{StaticResource AccentFluentBlue}" />
     <SolidColorBrush x:Key="AccentGreenBrush" Color="{StaticResource AccentGreen}" />

@@ -46,8 +46,12 @@ public sealed partial class MainWindow : Window
         // visualizer capture pauses while the window is hidden or minimized
         this.AppWindow.Changed += (w, e) =>
         {
-            if (e.DidVisibilityChange)
-                App.Current.Services.GetService<Visualizer.AudioCaptureService>()?.SetWindowVisible(w.IsVisible);
+            if (e.DidVisibilityChange || e.DidPresenterChange)
+            {
+                bool minimized = w.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized };
+                App.Current.Services.GetService<Visualizer.AudioCaptureService>()?
+                    .SetWindowVisible(w.IsVisible && !minimized);
+            }
         };
         this.CenterOnScreen();
         var manager = WindowManager.Get(this);
@@ -373,6 +377,7 @@ public sealed partial class MainWindow : Window
         var devices = await DeviceInformation.FindAllAsync(MediaDevice.GetAudioRenderSelector());
         var defaultId = MediaDevice.GetDefaultAudioRenderId(AudioDeviceRole.Default);
         _defaultRenderId = defaultId;
+        var captureService = App.Current.Services.GetService<Visualizer.AudioCaptureService>();
         ComboBoxItem? defaultItem = null;
 
         if (Output_Box.Items.Count <= 0)
@@ -386,7 +391,8 @@ public sealed partial class MainWindow : Window
                 };
                 Output_Box.Items.Add(item);
 
-                if (defaultItem is null && string.Equals(device.Id, defaultId, StringComparison.OrdinalIgnoreCase))
+                if (defaultItem is null &&
+                    string.Equals(captureService?.ResolveEndpointId(device.Id), defaultId, StringComparison.OrdinalIgnoreCase))
                 {
                     defaultItem = item;
                 }
@@ -402,9 +408,9 @@ public sealed partial class MainWindow : Window
         if (Output_Box.SelectedItem is ComboBoxItem { Tag: DeviceInformation device })
         {
             ViewModel.MediaPlayer.AudioDevice = device;
-            // visualizer follows the selected output; null keeps it tracking the system default
-            App.Current.Services.GetService<Visualizer.AudioCaptureService>()?
-                .SetDevice(string.Equals(device.Id, _defaultRenderId, StringComparison.OrdinalIgnoreCase) ? null : device.Id);
+            var captureService = App.Current.Services.GetService<Visualizer.AudioCaptureService>();
+            var endpointId = captureService?.ResolveEndpointId(device.Id);
+            captureService?.SetDevice(string.Equals(endpointId, _defaultRenderId, StringComparison.OrdinalIgnoreCase) ? null : endpointId);
         }
     }
 
