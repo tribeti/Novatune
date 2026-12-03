@@ -65,15 +65,17 @@ public partial class LibraryViewModel : BaseViewModel
 
     private async Task ReloadAsync()
     {
+        _loaded = false;
         await _libraryService.InitializeAsync();
+        var recent = await _libraryService.GetHistoryAsync(RecentDisplayLimit);
 
         Favorites.Clear();
         foreach (var favorite in _libraryService.Favorites)
             Favorites.Add(favorite);
 
         Recent.Clear();
-        foreach (var recent in await _libraryService.GetHistoryAsync(RecentDisplayLimit))
-            Recent.Add(recent);
+        foreach (var entry in recent)
+            Recent.Add(entry);
 
         HasFavorites = Favorites.Count > 0;
         _loaded = true;

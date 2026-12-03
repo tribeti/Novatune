@@ -239,10 +239,11 @@ public sealed class AudioCaptureService
 
     private void StopCapture()
     {
-        CancelPendingRetry();
         WasapiRecorder? capture;
         lock (_gate)
             capture = _capture;
+        if (!IsWanted())
+            CancelPendingRetry();
         if (capture is null)
             return;
 
