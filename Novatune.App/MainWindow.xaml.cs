@@ -403,7 +403,6 @@ public sealed partial class MainWindow : Window
     {
         if (Output_Box.SelectedItem is ComboBoxItem { Tag: DeviceInformation device })
         {
-            ViewModel.MediaPlayer.AudioDevice = device;
             var captureService = App.Current.Services.GetService<Visualizer.AudioCaptureService>();
             var isDefault = string.Equals(device.Id, _defaultRenderId, StringComparison.OrdinalIgnoreCase);
             if (isDefault)
@@ -413,9 +412,16 @@ public sealed partial class MainWindow : Window
             else
             {
                 var endpointId = captureService?.ResolveEndpointId(device.Id);
-                if (endpointId is not null)
-                    captureService?.SetDevice(endpointId);
+                if (captureService is not null && endpointId is null)
+                {
+                    Output_Box.SelectionChanged -= Output_Box_SelectionChanged;
+                    Output_Box.SelectedItem = e.RemovedItems.FirstOrDefault();
+                    Output_Box.SelectionChanged += Output_Box_SelectionChanged;
+                    return;
+                }
+                captureService?.SetDevice(endpointId);
             }
+            ViewModel.MediaPlayer.AudioDevice = device;
         }
     }
 

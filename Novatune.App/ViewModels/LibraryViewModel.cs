@@ -115,12 +115,18 @@ public partial class LibraryViewModel : BaseViewModel
         if (_libraryService.IsFavorite(item.Kind, item.SourcePathOrUrl))
         {
             if (await _libraryService.RemoveFavoriteAsync(item.Kind, item.SourcePathOrUrl))
+            {
                 item.IsFavorite = false;
+                await ReloadAsync();
+            }
         }
         else
         {
             if (await _libraryService.AddFavoriteAsync(LibraryEntry.FromTrack(item)))
+            {
                 item.IsFavorite = true;
+                await ReloadAsync();
+            }
         }
     }
 

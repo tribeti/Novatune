@@ -51,7 +51,12 @@ public partial class MediaViewModel : BaseViewModel
 
     private bool _windowVisible = true;
 
-    public void SetWindowVisible(bool visible) => _windowVisible = visible;
+    public void SetWindowVisible(bool visible)
+    {
+        _windowVisible = visible;
+        if (visible && IsPlaying)
+            _positionTimer.Start();
+    }
 
     private readonly DiscordRpcService _discordRpc;
     private readonly SettingsService _settingsService;
@@ -110,10 +115,18 @@ public partial class MediaViewModel : BaseViewModel
 
         _positionTimer.Tick += (_, _) =>
         {
+            var session = MediaPlayer.PlaybackSession;
+            if (CurrentTrack is not null && !IsLive)
+            {
+                var naturalDuration = session.NaturalDuration;
+                CurrentTrack.SavedPosition = naturalDuration > TimeSpan.Zero && naturalDuration - session.Position < TimeSpan.FromSeconds(20)
+                    ? TimeSpan.Zero
+                    : session.Position;
+            }
+
             if (!_windowVisible)
                 return;
 
-            var session = MediaPlayer.PlaybackSession;
             var durationSeconds = _mediaPlaybackList.Items.Count == 0 ? 0 : session.NaturalDuration.TotalSeconds;
             var positionSeconds = _mediaPlaybackList.Items.Count == 0 ? 0 : session.Position.TotalSeconds;
 
@@ -124,14 +137,6 @@ public partial class MediaViewModel : BaseViewModel
 
             if (!IsUserInteracting && Math.Abs(positionSeconds - TimelinePosition) > 0.001)
                 TimelinePosition = positionSeconds;
-
-            if (CurrentTrack is not null && !IsLive)
-            {
-                var naturalDuration = session.NaturalDuration;
-                CurrentTrack.SavedPosition = naturalDuration > TimeSpan.Zero && naturalDuration - session.Position < TimeSpan.FromSeconds(20)
-                    ? TimeSpan.Zero
-                    : session.Position;
-            }
         };
 
         _mediaPlaybackList.MaxPlayedItemsToKeepOpen = 3;
@@ -433,6 +438,11 @@ public partial class MediaViewModel : BaseViewModel
 
         if (currentRemoved)
         {
+            var currentIndex = Playlist.IndexOf(doomed.First(d => d.PlaybackItem == currentPlaybackItem));
+            var nextTrack = Playlist.Skip(currentIndex + 1)
+                .Concat(Playlist.Take(currentIndex).Reverse())
+                .FirstOrDefault(track => survivors.Contains(track));
+
             MediaPlayer.Pause();
             MediaPlayer.Source = null;
 
@@ -461,7 +471,7 @@ public partial class MediaViewModel : BaseViewModel
             }
             else
             {
-                _mediaPlaybackList.MoveTo(0);
+                _mediaPlaybackList.MoveTo((uint) survivors.IndexOf(nextTrack!));
                 if (wasPlaying)
                     MediaPlayer.Play();
             }
@@ -555,11 +565,10 @@ public partial class MediaViewModel : BaseViewModel
         if (playlist?.Videos is null || playlist.Videos.Count == 0)
             return;
 
-        var existingUrls = new HashSet<string?>(Playlist.Select(t => t.SourcePathOrUrl));
-
         bool isFirst = true;
         foreach (var chunk in playlist.Videos.Chunk(50))
         {
+            var existingUrls = new HashSet<string?>(Playlist.Select(t => t.SourcePathOrUrl));
             foreach (var video in chunk)
             {
                 if (!existingUrls.Add(video.VideoUrl))
