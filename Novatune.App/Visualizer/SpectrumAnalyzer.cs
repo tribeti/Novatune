@@ -26,8 +26,12 @@ public sealed class SpectrumAnalyzer
     private const int BeatCooldownMs = 220;
     private const long StaleMs = 250;
 
-    public sealed record Frame(float[] Bands, float[] Wave, float Beat = 0f)
+    public sealed class Frame(float[] bands, float[] wave, float beat = 0f)
     {
+        public float[] Bands { get; } = bands;
+        public float[] Wave { get; } = wave;
+        public float Beat { get; set; } = beat;
+
         public static readonly Frame Empty = new(new float[BandCount], new float[WavePoints]);
     }
 
@@ -40,6 +44,8 @@ public sealed class SpectrumAnalyzer
     private float _beat, _prevBass;
     private long _lastBeatTicks, _lastPush;
     private volatile Frame _latest = Frame.Empty;
+    private readonly Frame[] _frames = [new Frame(new float[BandCount], new float[WavePoints]), new Frame(new float[BandCount], new float[WavePoints])];
+    private int _frameFlip;
 
     public Frame Latest => Environment.TickCount64 - Volatile.Read(ref _lastPush) < StaleMs ? _latest : Frame.Empty;
 
@@ -130,10 +136,13 @@ public sealed class SpectrumAnalyzer
         _prevBass = bass;
         _beat *= 0.9f;
 
-        var wave = new float[WavePoints];
+        var frame = _frames[_frameFlip];
+        _bands.CopyTo(frame.Bands, 0);
+        var wave = frame.Wave;
         for (int k = 0; k < WavePoints; k++)
             wave[k] = _ring[(_ringStart + k * (FftSize / WavePoints)) & Mask];
-
-        _latest = new Frame((float[]) _bands.Clone(), wave, _beat);
+        frame.Beat = _beat;
+        _frameFlip ^= 1;
+        _latest = frame;
     }
 }

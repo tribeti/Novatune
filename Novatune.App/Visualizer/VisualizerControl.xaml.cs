@@ -63,6 +63,8 @@ public sealed partial class VisualizerControl : UserControl
     {
         _capture.MonoChunkAvailable -= _analyzer.Push;
         _capture.MonoChunkAvailable += _analyzer.Push;
+        _capture.WindowVisibleChanged -= OnWindowVisibleChanged;
+        _capture.WindowVisibleChanged += OnWindowVisibleChanged;
         _vm.PropertyChanged -= VmPropertyChanged;
         _vm.PropertyChanged += VmPropertyChanged;
         ActualThemeChanged -= OnActualThemeChanged;
@@ -75,6 +77,7 @@ public sealed partial class VisualizerControl : UserControl
     private void OnUnloaded(object sender, RoutedEventArgs e)
     {
         _capture.MonoChunkAvailable -= _analyzer.Push;
+        _capture.WindowVisibleChanged -= OnWindowVisibleChanged;
         _vm.PropertyChanged -= VmPropertyChanged;
         ActualThemeChanged -= OnActualThemeChanged;
         _capture.SetRequested(false);
@@ -117,7 +120,20 @@ public sealed partial class VisualizerControl : UserControl
     private void OnRendering(object? sender, object e)
     {
         Canvas.Invalidate();
+        if (!_capture.WindowVisible)
+        {
+            UnsubscribeRendering();
+            return;
+        }
         if (!Running && IsDisplayIdle())
+            UnsubscribeRendering();
+    }
+
+    private void OnWindowVisibleChanged(bool visible)
+    {
+        if (visible)
+            UpdateCapture();
+        else
             UnsubscribeRendering();
     }
 
@@ -239,6 +255,11 @@ public sealed partial class VisualizerControl : UserControl
     {
         float mid = h / 2f;
         float amplitude = h * (_playing ? 0.08f + 0.30f * level : 0f);
+        if (amplitude < 0.5f)
+        {
+            session.DrawLine(0f, mid, w, mid, WithAlpha(LerpColor(0f), 70), 1f);
+            return;
+        }
         var wave = frame.Wave;
         float stepX = w / (SpectrumAnalyzer.WavePoints - 1);
         using var pb = new CanvasPathBuilder(session);

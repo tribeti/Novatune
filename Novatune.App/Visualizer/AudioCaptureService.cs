@@ -62,10 +62,20 @@ public sealed class AudioCaptureService
         Sync();
     }
 
+    public bool WindowVisible => _windowVisible;
+
+    public event Action<bool>? WindowVisibleChanged;
+
     public void SetWindowVisible(bool visible)
     {
+        bool changed;
         lock (_gate)
+        {
+            changed = visible != _windowVisible;
             _windowVisible = visible;
+        }
+        if (changed)
+            WindowVisibleChanged?.Invoke(visible);
         Sync();
     }
 
@@ -120,7 +130,7 @@ public sealed class AudioCaptureService
     private void Sync()
     {
         if (IsWanted())
-            _ = Task.Run(StartCapture); // device open + StartRecording are blocking COM calls: keep them off the UI thread
+            _ = Task.Run(StartCapture);
         else
             StopCapture();
     }

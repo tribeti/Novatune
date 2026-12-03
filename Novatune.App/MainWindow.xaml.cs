@@ -49,8 +49,10 @@ public sealed partial class MainWindow : Window
             if (e.DidVisibilityChange || e.DidPresenterChange)
             {
                 bool minimized = w.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized };
+                bool visible = w.IsVisible && !minimized;
+                ViewModel.SetWindowVisible(visible);
                 App.Current.Services.GetService<Visualizer.AudioCaptureService>()?
-                    .SetWindowVisible(w.IsVisible && !minimized);
+                    .SetWindowVisible(visible);
             }
         };
         this.CenterOnScreen();
@@ -95,13 +97,8 @@ public sealed partial class MainWindow : Window
                 _searchCts = null;
                 _suggestion = null;
                 SearchBox.ItemsSource = Array.Empty<MediaItem>();
-                ContentFrame.Content = null;
-                ContentFrame.BackStack.Clear();
-                ContentFrame.ForwardStack.Clear();
                 ViewModel.ReleaseForTray();
                 this.Hide();
-                GC.Collect();
-                GC.WaitForPendingFinalizers();
             }
         };
     }

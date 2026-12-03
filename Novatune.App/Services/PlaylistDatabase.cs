@@ -52,7 +52,8 @@ public static class PlaylistDatabase
                 Title        TEXT NOT NULL,
                 Author       TEXT NOT NULL,
                 ThumbnailUrl TEXT NOT NULL,
-                PlaylistUrl  TEXT NOT NULL
+                PlaylistUrl  TEXT NOT NULL,
+                LastRefreshedAt TEXT
             );
             """;
 
@@ -74,6 +75,16 @@ public static class PlaylistDatabase
 
         using (var cmd = new SqliteCommand(createVideos, db))
             cmd.ExecuteNonQuery();
+
+        try
+        {
+            using var addColumn = new SqliteCommand("ALTER TABLE Playlists ADD COLUMN LastRefreshedAt TEXT;", db);
+            addColumn.ExecuteNonQuery();
+        }
+        catch (SqliteException) { }
+
+        using var idxCmd = new SqliteCommand("CREATE INDEX IF NOT EXISTS IX_Videos_PlaylistId_Position ON Videos(PlaylistId, Position);", db);
+        idxCmd.ExecuteNonQuery();
     }
 
     /// <summary>
@@ -89,7 +100,7 @@ public static class PlaylistDatabase
 
         const string sql =
             """
-            SELECT p.PlaylistId, p.Title, p.Author, p.ThumbnailUrl, p.PlaylistUrl,
+            SELECT p.PlaylistId, p.Title, p.Author, p.ThumbnailUrl, p.PlaylistUrl, p.LastRefreshedAt,
                    v.Title AS VideoTitle, v.Author AS VideoAuthor,
                    v.VideoUrl, v.ThumbnailUrl AS VideoThumbnailUrl
             FROM Playlists p
@@ -113,19 +124,22 @@ public static class PlaylistDatabase
                     Author = reader.GetString(2),
                     ThumbnailUrl = reader.GetString(3),
                     PlaylistUrl = reader.GetString(4),
+                    LastRefreshedAt = reader.IsDBNull(5)
+                        ? null
+                        : DateTime.Parse(reader.GetString(5), null, System.Globalization.DateTimeStyles.RoundtripKind),
                 };
                 playlists[playlistId] = playlist;
                 order.Add(playlistId);
             }
 
-            if (!reader.IsDBNull(5))
+            if (!reader.IsDBNull(6))
             {
                 playlist.Videos.Add(new YoutubeItem
                 {
-                    Title = reader.GetString(5),
-                    Author = reader.GetString(6),
-                    VideoUrl = reader.GetString(7),
-                    ThumbnailUrl = reader.GetString(8),
+                    Title = reader.GetString(6),
+                    Author = reader.GetString(7),
+                    VideoUrl = reader.GetString(8),
+                    ThumbnailUrl = reader.GetString(9),
                 });
             }
         }
@@ -156,13 +170,14 @@ public static class PlaylistDatabase
         {
             using (var cmd = new SqliteCommand(
                 """
-                INSERT INTO Playlists (PlaylistId, Title, Author, ThumbnailUrl, PlaylistUrl)
-                VALUES (@PlaylistId, @Title, @Author, @ThumbnailUrl, @PlaylistUrl)
+                INSERT INTO Playlists (PlaylistId, Title, Author, ThumbnailUrl, PlaylistUrl, LastRefreshedAt)
+                VALUES (@PlaylistId, @Title, @Author, @ThumbnailUrl, @PlaylistUrl, @LastRefreshedAt)
                 ON CONFLICT(PlaylistId) DO UPDATE SET
                     Title        = excluded.Title,
                     Author       = excluded.Author,
                     ThumbnailUrl = excluded.ThumbnailUrl,
-                    PlaylistUrl  = excluded.PlaylistUrl;
+                    PlaylistUrl  = excluded.PlaylistUrl,
+                    LastRefreshedAt = excluded.LastRefreshedAt;
                 """, db, transaction))
             {
                 cmd.Parameters.AddWithValue("@PlaylistId", playlist.PlaylistId);
@@ -170,6 +185,7 @@ public static class PlaylistDatabase
                 cmd.Parameters.AddWithValue("@Author", playlist.Author);
                 cmd.Parameters.AddWithValue("@ThumbnailUrl", playlist.ThumbnailUrl);
                 cmd.Parameters.AddWithValue("@PlaylistUrl", playlist.PlaylistUrl);
+                cmd.Parameters.AddWithValue("@LastRefreshedAt", DateTime.UtcNow.ToString("O"));
                 cmd.ExecuteNonQuery();
             }
 
