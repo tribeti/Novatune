@@ -947,7 +947,6 @@ public partial class MediaViewModel : BaseViewModel
             details: details,
             state: state,
             largeImageKey: "angry-bird-angry-bird-red_1_",
-            largeImageText: "Novatune",
             startTime: IsPlaying ? (IsLive ? DateTime.UtcNow : DateTime.UtcNow.Subtract(TimeSpan.FromSeconds(Math.Max(0, MediaPlayer.PlaybackSession.Position.TotalSeconds)))) : null
         );
     }

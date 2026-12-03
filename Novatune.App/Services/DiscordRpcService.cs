@@ -51,7 +51,6 @@ public sealed partial class DiscordRpcService : IDisposable
         string details,
         string state,
         string? largeImageKey = "logo",
-        string? largeImageText = null,
         DateTime? startTime = null)
     {
         if (!EnsureInitialized())
@@ -62,10 +61,10 @@ public sealed partial class DiscordRpcService : IDisposable
             Details = details,
             State = state,
             Type = ActivityType.Listening,
+            StatusDisplay = StatusDisplayType.Details,
             Assets = new Assets
             {
-                LargeImageKey = largeImageKey ?? "logo",
-                LargeImageText = largeImageText ?? "Novatune"
+                LargeImageKey = largeImageKey ?? "logo"
             }
         };
 
