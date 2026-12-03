@@ -8,6 +8,7 @@ using Microsoft.UI.Xaml.Media;
 using Novatune.App.ViewModels;
 using System;
 using System.ComponentModel;
+using System.Diagnostics;
 using Windows.UI;
 
 namespace Novatune.App.Visualizer;
@@ -22,7 +23,6 @@ public enum VizStyle
 
 /// <summary>
 /// Real-time visualizer: draws spectrum frames from the shared AudioCaptureService.
-/// Runs only while IsPlaying and loaded; capture/analysis pause with the window.
 /// </summary>
 public sealed partial class VisualizerControl : UserControl
 {
@@ -32,6 +32,7 @@ public sealed partial class VisualizerControl : UserControl
 
     private const float DisplayFall = 0.012f;
     private const float PeakFall = 0.007f;
+    private const float RotationStep = 0.003f;
 
     private readonly MediaViewModel _vm;
     private readonly AudioCaptureService _capture;
@@ -39,11 +40,15 @@ public sealed partial class VisualizerControl : UserControl
     private readonly float[] _display = new float[SpectrumAnalyzer.BandCount];
     private readonly float[] _peaks = new float[SpectrumAnalyzer.BandCount];
     private float _rotation;
+    private float _frameScale = 1f;
+    private long _lastDrawTs;
     private VizStyle _style = VizStyle.Bars;
     private bool _playing;
     private bool _renderSubscribed;
     private Color _colorLow = FallbackLow;
     private Color _colorHigh = FallbackHigh;
+
+    private bool Running => _playing && _style != VizStyle.None;
 
     public VisualizerControl()
     {
@@ -60,9 +65,9 @@ public sealed partial class VisualizerControl : UserControl
         _capture.MonoChunkAvailable += _analyzer.Push;
         _vm.PropertyChanged -= VmPropertyChanged;
         _vm.PropertyChanged += VmPropertyChanged;
-        RefreshPalette();
         ActualThemeChanged -= OnActualThemeChanged;
         ActualThemeChanged += OnActualThemeChanged;
+        RefreshPalette();
         _playing = _vm.IsPlaying;
         UpdateCapture();
     }
@@ -75,7 +80,7 @@ public sealed partial class VisualizerControl : UserControl
         _capture.SetRequested(false);
         UnsubscribeRendering();
         Array.Clear(_display);
-        ResetStyleState();
+        Array.Clear(_peaks);
     }
 
     private void OnActualThemeChanged(FrameworkElement sender, object args) => RefreshPalette();
@@ -99,7 +104,7 @@ public sealed partial class VisualizerControl : UserControl
 
     private void UpdateCapture()
     {
-        bool want = _playing && IsLoaded;
+        bool want = Running && IsLoaded;
         _capture.SetRequested(want);
         if (want && !_renderSubscribed)
         {
@@ -112,7 +117,7 @@ public sealed partial class VisualizerControl : UserControl
     private void OnRendering(object? sender, object e)
     {
         Canvas.Invalidate();
-        if (!_playing && IsDisplayIdle())
+        if (!Running && IsDisplayIdle())
             UnsubscribeRendering();
     }
 
@@ -137,16 +142,21 @@ public sealed partial class VisualizerControl : UserControl
 
     private void Canvas_Draw(CanvasControl sender, CanvasDrawEventArgs args)
     {
-        var frame = _analyzer.Latest;
         float w = (float) sender.ActualWidth, h = (float) sender.ActualHeight;
         if (w < 1f || h < 1f)
             return;
 
-        float level = 0f;
+        long ts = Stopwatch.GetTimestamp();
+        _frameScale = _lastDrawTs == 0 ? 1f : (float) Math.Clamp(Stopwatch.GetElapsedTime(_lastDrawTs, ts).TotalSeconds * 60.0, 0.0, 4.0);
+        _lastDrawTs = ts;
+
+        var frame = _analyzer.Latest;
+        float fall = DisplayFall * _frameScale, level = 0f;
+        bool running = Running;
         for (int i = 0; i < SpectrumAnalyzer.BandCount; i++)
         {
-            float target = _playing ? frame.Bands[i] : 0f;
-            _display[i] = target > _display[i] ? target : MathF.Max(0f, _display[i] - DisplayFall);
+            float target = running ? frame.Bands[i] : 0f;
+            _display[i] = target > _display[i] ? target : MathF.Max(0f, _display[i] - fall);
             if (_display[i] > level)
                 level = _display[i];
         }
@@ -154,7 +164,7 @@ public sealed partial class VisualizerControl : UserControl
         switch (_style)
         {
             case VizStyle.None:
-                break; // draws nothing, like the other modes just switch
+                break;
             case VizStyle.Circular:
                 DrawCircular(args.DrawingSession, w, h, frame);
                 break;
@@ -173,21 +183,23 @@ public sealed partial class VisualizerControl : UserControl
         float barWidth = slot * 0.66f;
         float baseline = h * 0.8f;
         float radius = MathF.Min(barWidth / 2f, 4f);
+        float peakFall = PeakFall * _frameScale;
         for (int i = 0; i < SpectrumAnalyzer.BandCount; i++)
         {
             float v = _display[i];
-            _peaks[i] = v > _peaks[i] ? v : MathF.Max(0f, _peaks[i] - PeakFall);
+            _peaks[i] = v > _peaks[i] ? v : MathF.Max(0f, _peaks[i] - peakFall);
             if (v <= 0.004f && _peaks[i] <= 0.004f)
                 continue;
             float barHeight = MathF.Max(2f, v * baseline);
             float x = i * slot + (slot - barWidth) / 2f;
-            session.FillRoundedRectangle(x, baseline - barHeight, barWidth, barHeight, radius, radius, LerpColor(v));
+            var c = LerpColor(v);
+            session.FillRoundedRectangle(x, baseline - barHeight, barWidth, barHeight, radius, radius, c);
             float refl = MathF.Min(barHeight * 0.30f, h - baseline);
-            session.FillRoundedRectangle(x, baseline, barWidth, refl, radius, radius, WithAlpha(LerpColor(v), 60));
+            session.FillRoundedRectangle(x, baseline, barWidth, refl, radius, radius, WithAlpha(c, 60));
             if (_peaks[i] > 0.004f)
             {
                 float capY = baseline - MathF.Max(2f, _peaks[i] * baseline) - 3f;
-                session.FillRectangle(x, capY, barWidth, 2f, LerpColor(1f));
+                session.FillRectangle(x, capY, barWidth, 2f, _colorHigh);
             }
         }
     }
@@ -196,17 +208,17 @@ public sealed partial class VisualizerControl : UserControl
     {
         float cx = w / 2f, cy = h / 2f;
         float minDim = MathF.Min(w, h);
-        float beat = frame.Beat;
-        _rotation += 0.003f;
-        float inner = minDim * (0.16f + beat * 0.015f);
+        _rotation += RotationStep * _frameScale;
+        float inner = minDim * (0.16f + frame.Beat * 0.015f);
         float maxLen = minDim * 0.26f;
         float step = 2f * MathF.PI / SpectrumAnalyzer.BandCount;
         float thickness = MathF.Max(2f, minDim * 0.014f);
+        float peakFall = PeakFall * _frameScale;
         session.DrawEllipse(cx, cy, inner, inner, WithAlpha(LerpColor(0.5f), 110), 1f);
         for (int i = 0; i < SpectrumAnalyzer.BandCount; i++)
         {
             float v = _display[i];
-            _peaks[i] = v > _peaks[i] ? v : MathF.Max(0f, _peaks[i] - PeakFall);
+            _peaks[i] = v > _peaks[i] ? v : MathF.Max(0f, _peaks[i] - peakFall);
             float len = MathF.Max(2f, v * maxLen);
             float angle = i * step + _rotation - MathF.PI / 2f;
             float dx = MathF.Cos(angle), dy = MathF.Sin(angle);
@@ -218,7 +230,7 @@ public sealed partial class VisualizerControl : UserControl
             if (_peaks[i] > 0.004f)
             {
                 float pr = inner + MathF.Max(3f, _peaks[i] * maxLen) + thickness;
-                session.FillCircle(cx + dx * pr, cy + dy * pr, thickness * 0.5f, LerpColor(1f));
+                session.FillCircle(cx + dx * pr, cy + dy * pr, thickness * 0.5f, _colorHigh);
             }
         }
     }
@@ -258,16 +270,10 @@ public sealed partial class VisualizerControl : UserControl
 
     private void Style_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is FrameworkElement { Tag: string tag } && Enum.TryParse(tag, out VizStyle style))
-        {
-            _style = style;
-            ResetStyleState();
-            Canvas.Invalidate();
-        }
-    }
-
-    private void ResetStyleState()
-    {
+        if (sender is not FrameworkElement { Tag: string tag } || !Enum.TryParse(tag, out VizStyle style))
+            return;
+        _style = style;
         Array.Clear(_peaks);
+        UpdateCapture();
     }
 }

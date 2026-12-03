@@ -11,9 +11,6 @@ namespace Novatune.App.Visualizer;
 
 /// <summary>
 /// Captures WASAPI loopback audio and downmixes it to mono floats.
-/// Runs only when the visualizer wants audio (IsPlaying) and the window is visible.
-/// MonoChunkAvailable fires on a NAudio worker thread: subscribers must inspect the
-/// buffer synchronously and never touch UI from there.
 /// </summary>
 public sealed class AudioCaptureService
 {
@@ -49,7 +46,8 @@ public sealed class AudioCaptureService
         bool restart;
         lock (_gate)
         {
-            restart = _deviceId is null && args.Id != _activeDeviceId;
+            restart = _deviceId is null &&
+                (_activeDeviceId is null || !args.Id.Contains(_activeDeviceId, StringComparison.OrdinalIgnoreCase));
             if (restart)
                 _generation++;
         }
@@ -59,30 +57,16 @@ public sealed class AudioCaptureService
 
     public void SetRequested(bool requested)
     {
-        bool start;
         lock (_gate)
-        {
             _requested = requested;
-            start = requested && _windowVisible;
-        }
-        if (start)
-            StartCapture();
-        else
-            StopCapture();
+        Sync();
     }
 
     public void SetWindowVisible(bool visible)
     {
-        bool start;
         lock (_gate)
-        {
             _windowVisible = visible;
-            start = _requested && visible;
-        }
-        if (start)
-            StartCapture();
-        else
-            StopCapture();
+        Sync();
     }
 
     /// <summary>null = follow the system default render device.</summary>
@@ -102,8 +86,6 @@ public sealed class AudioCaptureService
 
     /// <summary>
     /// Maps a WinRT DeviceInformation.Id (a device-interface path) to the IMMDevice endpoint
-    /// ID string MMDeviceEnumerator.GetDevice expects. Endpoint IDs are opaque, so match by
-    /// equality or containment against the enumerated render endpoints.
     /// </summary>
     public string? ResolveEndpointId(string deviceInformationId)
     {
@@ -113,9 +95,8 @@ public sealed class AudioCaptureService
             foreach (var endpoint in endpoints)
             {
                 string id;
-                try
-                { id = endpoint.ID; }
-                finally { endpoint.Dispose(); }
+                using (endpoint)
+                    id = endpoint.ID;
                 if (string.Equals(id, deviceInformationId, StringComparison.OrdinalIgnoreCase) ||
                     deviceInformationId.Contains(id, StringComparison.OrdinalIgnoreCase))
                     return id;
@@ -134,15 +115,24 @@ public sealed class AudioCaptureService
             return _requested && _windowVisible;
     }
 
+    private void Sync()
+    {
+        if (IsWanted())
+            StartCapture();
+        else
+            StopCapture();
+    }
+
+    private static void ReleaseAsync(WasapiRecorder capture, MMDevice? device) =>
+        Task.Run(() => { capture.Dispose(); device?.Dispose(); });
+
     private void StartCapture()
     {
         string? deviceId;
         int generation;
         lock (_gate)
         {
-            if (_capture is not null || _starting)
-                return;
-            if (!(_requested && _windowVisible))
+            if (_capture is not null || _starting || !(_requested && _windowVisible))
                 return;
             _starting = true;
             deviceId = _deviceId;
@@ -167,16 +157,13 @@ public sealed class AudioCaptureService
             bool stale;
             lock (_gate)
             {
-                // _generation bumps on every accepted device change
                 stale = _generation != generation;
-                if (stale)
-                    _starting = false;
-                else
+                _starting = false;
+                if (!stale)
                 {
                     _capture = capture;
                     _device = device;
                     _activeDeviceId = device.ID;
-                    _starting = false;
                 }
             }
             if (stale)
@@ -203,7 +190,7 @@ public sealed class AudioCaptureService
             if (!IsWanted())
             {
                 Untrack(capture);
-                Task.Run(() => { capture.Dispose(); device.Dispose(); });
+                ReleaseAsync(capture, device);
                 if (IsWanted())
                     StartCapture();
                 return;
@@ -224,7 +211,7 @@ public sealed class AudioCaptureService
         {
             Debug.WriteLine($"Visualizer capture start failed: {ex.Message}");
             Untrack(capture);
-            Task.Run(() => { capture.Dispose(); device.Dispose(); });
+            ReleaseAsync(capture, device);
             ScheduleRetryWithBackoff();
         }
     }
@@ -323,13 +310,10 @@ public sealed class AudioCaptureService
         if (frames <= 0)
             return;
 
-        float[] mono;
-        lock (_gate)
-        {
-            if (_scratch.Length < frames)
-                _scratch = new float[frames];
-            mono = _scratch;
-        }
+        // local copy: safe even if an old and a new recorder briefly overlap
+        var mono = _scratch;
+        if (mono.Length < frames)
+            _scratch = mono = new float[frames];
 
         var samples = MemoryMarshal.Cast<byte, float>(buffer);
         for (int f = 0; f < frames; f++)
@@ -357,11 +341,7 @@ public sealed class AudioCaptureService
                 _device = null;
             }
         }
-        Task.Run(() =>
-        {
-            capture.Dispose();
-            device?.Dispose();
-        });
+        ReleaseAsync(capture, device);
 
         if (e.Exception is not null)
             Debug.WriteLine($"Visualizer capture stopped: {e.Exception.Message}");
@@ -373,5 +353,4 @@ public sealed class AudioCaptureService
         else
             StartCapture();
     }
-
 }

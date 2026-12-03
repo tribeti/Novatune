@@ -1,6 +1,6 @@
 using NAudio.Dsp;
 using System;
-using System.Diagnostics;
+using System.Threading;
 
 namespace Novatune.App.Visualizer;
 
@@ -16,6 +16,7 @@ public sealed class SpectrumAnalyzer
 
     private const int FftSize = 2048;
     private const int FftM = 11;
+    private const int Mask = FftSize - 1;
     private const int Hop = 512;
     private const float MinFreq = 30f, MaxFreq = 16000f;
     private const float MinDb = -62f, DbRange = 54f;
@@ -23,30 +24,24 @@ public sealed class SpectrumAnalyzer
     private const float FallPerAnalysis = 0.015f;
     private const float BeatThreshold = 0.32f;
     private const int BeatCooldownMs = 220;
+    private const long StaleMs = 250;
 
-    public sealed class Frame
+    public sealed record Frame(float[] Bands, float[] Wave, float Beat = 0f)
     {
-        public static readonly Frame Empty = new() { Bands = new float[BandCount], Wave = new float[WavePoints] };
-
-        public required float[] Bands { get; init; }
-        public required float[] Wave { get; init; }
-        public float Beat { get; init; }
+        public static readonly Frame Empty = new(new float[BandCount], new float[WavePoints]);
     }
 
-    private readonly float[] _ring = new float[FftSize * 2];
-    private int _ringStart, _ringCount;
-    private int _pending;
-    private int _sampleRate;
+    private readonly float[] _ring = new float[FftSize];
     private readonly Complex[] _fft = new Complex[FftSize];
     private readonly float[] _hann = new float[FftSize];
-    private int[] _bandStart = [];
     private readonly float[] _bands = new float[BandCount];
-    private readonly float[] _wave = new float[WavePoints];
+    private int[] _bandStart = [];
+    private int _ringStart, _ringCount, _pending, _sampleRate;
     private float _beat, _prevBass;
-    private long _lastBeatTicks;
+    private long _lastBeatTicks, _lastPush;
     private volatile Frame _latest = Frame.Empty;
 
-    public Frame Latest => _latest;
+    public Frame Latest => Environment.TickCount64 - Volatile.Read(ref _lastPush) < StaleMs ? _latest : Frame.Empty;
 
     public SpectrumAnalyzer()
     {
@@ -58,23 +53,21 @@ public sealed class SpectrumAnalyzer
     {
         if (sampleRate <= 0 || count <= 0)
             return;
+        Volatile.Write(ref _lastPush, Environment.TickCount64);
         if (_sampleRate != sampleRate)
         {
             _sampleRate = sampleRate;
             _bandStart = [];
-            _ringStart = 0;
-            _ringCount = 0;
-            _pending = 0;
+            _ringStart = _ringCount = _pending = 0;
         }
 
-        int offset = 0;
-        while (offset < count)
+        for (int i = 0; i < count; i++)
         {
-            int take = Math.Min(count - offset, Hop - _pending);
-            Append(mono, offset, take);
-            offset += take;
-            _pending += take;
-            if (_pending == Hop)
+            _ring[_ringStart] = mono[i];
+            _ringStart = (_ringStart + 1) & Mask;
+            if (_ringCount < FftSize)
+                _ringCount++;
+            if (++_pending == Hop)
             {
                 _pending = 0;
                 Analyze();
@@ -82,32 +75,17 @@ public sealed class SpectrumAnalyzer
         }
     }
 
-    private void Append(float[] mono, int offset, int count)
-    {
-        for (int i = 0; i < count; i++)
-        {
-            _ring[_ringStart] = mono[offset + i];
-            _ringStart = (_ringStart + 1) % _ring.Length;
-        }
-        _ringCount = Math.Min(_ringCount + count, _ring.Length);
-    }
-
     private void EnsureBands()
     {
-        if (_bandStart.Length == BandCount + 1)
+        if (_bandStart.Length != 0)
             return;
 
         var edges = new int[BandCount + 1];
         for (int b = 0; b <= BandCount; b++)
         {
-            double freq = MinFreq * Math.Pow(MaxFreq / MinFreq, (double) b / BandCount);
-            edges[b] = Math.Min(FftSize / 2, (int) (freq * FftSize / _sampleRate));
+            int edge = (int) (MinFreq * Math.Pow(MaxFreq / MinFreq, (double) b / BandCount) * FftSize / _sampleRate);
+            edges[b] = Math.Min(FftSize / 2, b == 0 ? edge : Math.Max(edge, edges[b - 1] + 1));
         }
-        for (int b = 1; b <= BandCount; b++)
-            if (edges[b] <= edges[b - 1])
-                edges[b] = Math.Min(FftSize / 2, edges[b - 1] + 1);
-
-        Debug.Assert(edges[BandCount] <= FftSize / 2, "band mapping exceeds nyquist - check sample rate");
         _bandStart = edges;
     }
 
@@ -117,11 +95,9 @@ public sealed class SpectrumAnalyzer
             return;
         EnsureBands();
 
-        int start = (_ringStart - FftSize + _ring.Length) % _ring.Length;
         for (int i = 0; i < FftSize; i++)
         {
-            float sample = _ring[(start + i) % _ring.Length];
-            _fft[i].X = sample * _hann[i];
+            _fft[i].X = _ring[(_ringStart + i) & Mask] * _hann[i];
             _fft[i].Y = 0f;
         }
         FastFourierTransform.FFT(true, FftM, _fft);
@@ -132,11 +108,11 @@ public sealed class SpectrumAnalyzer
             for (int bin = _bandStart[b]; bin < _bandStart[b + 1]; bin++)
             {
                 float re = _fft[bin].X, im = _fft[bin].Y;
-                float mag = MathF.Sqrt(re * re + im * im);
-                if (mag > peak)
-                    peak = mag;
+                float power = re * re + im * im;
+                if (power > peak)
+                    peak = power;
             }
-            float db = 20f * MathF.Log10(peak + 1e-8f) + HighBoostDb * b / BandCount;
+            float db = 10f * MathF.Log10(peak + 1e-16f) + HighBoostDb * b / BandCount;
             float v = Math.Clamp((db - MinDb) / DbRange, 0f, 1f);
             _bands[b] = v > _bands[b] ? v : Math.Max(0f, _bands[b] - FallPerAnalysis);
         }
@@ -154,20 +130,10 @@ public sealed class SpectrumAnalyzer
         _prevBass = bass;
         _beat *= 0.9f;
 
-        int waveSpan = Math.Min(_ringCount, FftSize);
-        float stride = waveSpan / (float) WavePoints;
-        int waveStart = start + FftSize - waveSpan;
+        var wave = new float[WavePoints];
         for (int k = 0; k < WavePoints; k++)
-        {
-            int index = (waveStart + (int) (k * stride) + _ring.Length) % _ring.Length;
-            _wave[k] = _ring[index];
-        }
+            wave[k] = _ring[(_ringStart + k * (FftSize / WavePoints)) & Mask];
 
-        _latest = new Frame
-        {
-            Bands = (float[]) _bands.Clone(),
-            Wave = (float[]) _wave.Clone(),
-            Beat = _beat,
-        };
+        _latest = new Frame((float[]) _bands.Clone(), wave, _beat);
     }
 }
