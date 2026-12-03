@@ -49,6 +49,7 @@ public partial class App : Application
         services.AddSingleton<PlaylistStorageService>();
         services.AddSingleton<LibraryService>();
         services.AddSingleton<DiscordRpcService>();
+        services.AddSingleton<Visualizer.AudioCaptureService>();
         return services.BuildServiceProvider();
     }
 }

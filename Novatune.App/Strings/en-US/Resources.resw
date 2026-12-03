@@ -473,4 +473,16 @@ Please include these details when reporting this issue.</value>
   <data name="AccentSelector.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>Accent color</value>
   </data>
+  <data name="VizStyleBars.Text" xml:space="preserve">
+    <value>Bars</value>
+  </data>
+  <data name="VizStyleCircular.Text" xml:space="preserve">
+    <value>Circular</value>
+  </data>
+  <data name="VizStyleWaveform.Text" xml:space="preserve">
+    <value>Waveform</value>
+  </data>
+  <data name="VizStyleNone.Text" xml:space="preserve">
+    <value>None</value>
+  </data>
 </root>

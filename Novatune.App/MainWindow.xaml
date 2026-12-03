@@ -59,7 +59,7 @@
                                     Grid.Column="0"
                                     VerticalAlignment="Center"
                                     FontWeight="SemiBold"
-                                    Text="{x:Bind Title}"
+                                    Text="{x:Bind Title, Mode=OneWay}"
                                     TextTrimming="CharacterEllipsis" />
 
                                 <Button

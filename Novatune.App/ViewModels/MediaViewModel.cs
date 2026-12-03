@@ -49,6 +49,15 @@ public partial class MediaViewModel : BaseViewModel
     [ObservableProperty]
     public partial bool IsLive { get; set; } = false;
 
+    private bool _windowVisible = true;
+
+    public void SetWindowVisible(bool visible)
+    {
+        _windowVisible = visible;
+        if (visible && IsPlaying)
+            _positionTimer.Start();
+    }
+
     private readonly DiscordRpcService _discordRpc;
     private readonly SettingsService _settingsService;
     private readonly LibraryService _libraryService;
@@ -95,7 +104,7 @@ public partial class MediaViewModel : BaseViewModel
                     return;
 
                 IsPlaying = playing;
-                if (IsPlaying)
+                if (IsPlaying && _windowVisible)
                     _positionTimer.Start();
                 else
                     _positionTimer.Stop();
@@ -107,6 +116,17 @@ public partial class MediaViewModel : BaseViewModel
         _positionTimer.Tick += (_, _) =>
         {
             var session = MediaPlayer.PlaybackSession;
+            if (CurrentTrack is not null && !IsLive)
+            {
+                var naturalDuration = session.NaturalDuration;
+                CurrentTrack.SavedPosition = naturalDuration > TimeSpan.Zero && naturalDuration - session.Position < TimeSpan.FromSeconds(20)
+                    ? TimeSpan.Zero
+                    : session.Position;
+            }
+
+            if (!_windowVisible)
+                return;
+
             var durationSeconds = _mediaPlaybackList.Items.Count == 0 ? 0 : session.NaturalDuration.TotalSeconds;
             var positionSeconds = _mediaPlaybackList.Items.Count == 0 ? 0 : session.Position.TotalSeconds;
 
@@ -117,17 +137,8 @@ public partial class MediaViewModel : BaseViewModel
 
             if (!IsUserInteracting && Math.Abs(positionSeconds - TimelinePosition) > 0.001)
                 TimelinePosition = positionSeconds;
-
-            if (CurrentTrack is not null && !IsLive)
-            {
-                var naturalDuration = session.NaturalDuration;
-                CurrentTrack.SavedPosition = naturalDuration > TimeSpan.Zero && naturalDuration - session.Position < TimeSpan.FromSeconds(20)
-                    ? TimeSpan.Zero
-                    : session.Position;
-            }
         };
 
-        MediaPlayer.RealTimePlayback = true;
         _mediaPlaybackList.MaxPlayedItemsToKeepOpen = 3;
         _mediaPlaybackList.CurrentItemChanged += MediaPlaybackList_CurrentItemChanged;
         _mediaPlaybackList.ItemFailed += MediaPlaybackList_ItemFailed;
@@ -416,10 +427,70 @@ public partial class MediaViewModel : BaseViewModel
 
     public void ClearQueue(Func<MediaItem, bool> where)
     {
-        foreach (var item in Playlist.Where(where).ToList())
-            RemoveMedia(item);
+        var doomed = Playlist.Where(where).ToList();
+        if (doomed.Count == 0)
+            return;
 
-        if (Playlist.Count == 0)
+        var currentPlaybackItem = _mediaPlaybackList.CurrentItem;
+        bool wasPlaying = IsPlaying;
+        bool currentRemoved = doomed.Any(d => d.PlaybackItem == currentPlaybackItem);
+        var survivors = Playlist.Except(doomed).ToList();
+
+        if (currentRemoved)
+        {
+            var currentIndex = Playlist.IndexOf(doomed.First(d => d.PlaybackItem == currentPlaybackItem));
+            var nextTrack = Playlist.Skip(currentIndex + 1)
+                .Concat(Playlist.Take(currentIndex).Reverse())
+                .FirstOrDefault(track => survivors.Contains(track));
+
+            MediaPlayer.Pause();
+            MediaPlayer.Source = null;
+
+            foreach (var item in doomed)
+            {
+                if (item.PlaybackItem?.Source is IDisposable disposableSource)
+                    disposableSource.Dispose();
+            }
+
+            _mediaPlaybackList.Items.Clear();
+            Playlist.Clear();
+
+            foreach (var track in survivors)
+            {
+                Playlist.Add(track);
+                _mediaPlaybackList.Items.Add(track.PlaybackItem);
+            }
+
+            MediaPlayer.Source = _mediaPlaybackList;
+
+            if (survivors.Count == 0)
+            {
+                MediaDuration = 0;
+                PlaybackPosition = 0;
+                TimelinePosition = 0;
+            }
+            else
+            {
+                _mediaPlaybackList.MoveTo((uint) survivors.IndexOf(nextTrack!));
+                if (wasPlaying)
+                    MediaPlayer.Play();
+            }
+        }
+        else
+        {
+            foreach (var item in doomed)
+            {
+                int index = Playlist.IndexOf(item);
+                if (index < 0)
+                    continue;
+                Playlist.RemoveAt(index);
+                _mediaPlaybackList.Items.RemoveAt(index);
+                if (item.PlaybackItem?.Source is IDisposable disposableSource)
+                    disposableSource.Dispose();
+            }
+        }
+
+        if (survivors.Count == 0)
             _discordRpc.ClearPresence();
     }
 
@@ -489,23 +560,27 @@ public partial class MediaViewModel : BaseViewModel
         }
     }
 
-    public void AddYoutubePlaylistToQueue(YoutubePlaylist playlist)
+    public async void AddYoutubePlaylistToQueue(YoutubePlaylist playlist)
     {
         if (playlist?.Videos is null || playlist.Videos.Count == 0)
             return;
 
-        var existingUrls = new HashSet<string?>(Playlist.Select(t => t.SourcePathOrUrl));
-
         bool isFirst = true;
-        foreach (var video in playlist.Videos)
+        foreach (var chunk in playlist.Videos.Chunk(50))
         {
-            if (!existingUrls.Add(video.VideoUrl))
-                continue;
+            var existingUrls = new HashSet<string?>(Playlist.Select(t => t.SourcePathOrUrl));
+            foreach (var video in chunk)
+            {
+                if (!existingUrls.Add(video.VideoUrl))
+                    continue;
 
-            var playbackItem = CreatePlaybackItem(video.VideoUrl, video.Title, video.Author, SourceKind.Youtube);
-            var track = MediaItem.FromYoutube(video, playbackItem);
-            AddToPlaybackList(track, isFirst);
-            isFirst = false;
+                var playbackItem = CreatePlaybackItem(video.VideoUrl, video.Title, video.Author, SourceKind.Youtube);
+                var track = MediaItem.FromYoutube(video, playbackItem);
+                AddToPlaybackList(track, isFirst);
+                isFirst = false;
+            }
+
+            await Task.Delay(20);
         }
     }
 
@@ -663,8 +738,6 @@ public partial class MediaViewModel : BaseViewModel
     {
         _dispatcherQueue.TryEnqueue(() =>
         {
-            CurrentTrack?.IsCurrent = false;
-
             if (args.NewItem is null)
             {
                 Title = string.Empty;
@@ -681,7 +754,6 @@ public partial class MediaViewModel : BaseViewModel
             var currentTrack = Playlist.FirstOrDefault(t => t.PlaybackItem == args.NewItem);
             if (currentTrack is not null)
             {
-                currentTrack.IsCurrent = true;
                 Title = currentTrack.Title;
                 CurrentImage = currentTrack.Thumbnail;
                 CurrentTrack = currentTrack;
@@ -835,8 +907,6 @@ public partial class MediaViewModel : BaseViewModel
     {
         _positionTimer.Stop();
         _mediaPlaybackList.MaxPlayedItemsToKeepOpen = 1;
-        System.Runtime.GCSettings.LargeObjectHeapCompactionMode = System.Runtime.GCLargeObjectHeapCompactionMode.CompactOnce;
-        GC.Collect(2, GCCollectionMode.Optimized, blocking: false);
     }
 
     public void RestoreFromTray()
@@ -886,7 +956,6 @@ public partial class MediaViewModel : BaseViewModel
             details: details,
             state: state,
             largeImageKey: "angry-bird-angry-bird-red_1_",
-            largeImageText: "Novatune",
             startTime: IsPlaying ? (IsLive ? DateTime.UtcNow : DateTime.UtcNow.Subtract(TimeSpan.FromSeconds(Math.Max(0, MediaPlayer.PlaybackSession.Position.TotalSeconds)))) : null
         );
     }

@@ -46,8 +46,6 @@ public partial class MediaItem : ObservableObject
     public partial string Subtitle { get; set; } = string.Empty;
     [ObservableProperty]
     public partial BitmapImage? Thumbnail { get; set; }
-    [ObservableProperty]
-    public partial bool IsCurrent { get; set; }
 
     [ObservableProperty]
     public partial bool IsFavorite { get; set; }

@@ -43,7 +43,7 @@
                         Grid.Column="0"
                         FontSize="16"
                         FontWeight="SemiBold"
-                        Text="{x:Bind Title}"
+                        Text="{x:Bind Title, Mode=OneWay}"
                         TextTrimming="CharacterEllipsis" />
                     <TextBlock
                         Grid.Row="1"
@@ -51,7 +51,7 @@
                         Margin="0,4,0,0"
                         FontSize="12"
                         Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                        Text="{x:Bind Subtitle}"
+                        Text="{x:Bind Subtitle, Mode=OneWay}"
                         TextTrimming="CharacterEllipsis" />
 
                     <Button

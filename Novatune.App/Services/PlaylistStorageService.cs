@@ -11,6 +11,7 @@ namespace Novatune.App.Services;
 public class PlaylistStorageService
 {
     private const int RefreshConcurrency = 2;
+    private static readonly TimeSpan RefreshInterval = TimeSpan.FromHours(24);
     private readonly SemaphoreSlim _semaphore = new(1, 1);
     private List<YoutubePlaylist> _playlists = [];
     private bool _isLoaded;
@@ -33,6 +34,7 @@ public class PlaylistStorageService
             _refreshStarted = true;
 
             var snapshot = _playlists
+                .Where(p => p.LastRefreshedAt is null || DateTime.UtcNow - p.LastRefreshedAt.Value > RefreshInterval)
                 .Select(p => new PlaylistRefreshTarget(p.PlaylistId, p.PlaylistUrl))
                 .Where(p => !string.IsNullOrWhiteSpace(p.PlaylistUrl))
                 .ToList();

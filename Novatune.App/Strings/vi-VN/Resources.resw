@@ -473,4 +473,16 @@ Vui lòng kèm các thông tin trên khi báo lỗi.</value>
   <data name="AccentSelector.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>Màu nhấn</value>
   </data>
+  <data name="VizStyleBars.Text" xml:space="preserve">
+    <value>Cột</value>
+  </data>
+  <data name="VizStyleCircular.Text" xml:space="preserve">
+    <value>Vòng tròn</value>
+  </data>
+  <data name="VizStyleWaveform.Text" xml:space="preserve">
+    <value>Đường sóng</value>
+  </data>
+  <data name="VizStyleNone.Text" xml:space="preserve">
+    <value>Không</value>
+  </data>
 </root>

@@ -28,8 +28,6 @@ public partial class LibraryViewModel : BaseViewModel
     {
         _libraryService = libraryService;
         _mediaViewModel = mediaViewModel;
-
-        // Track playback so "Recently Played" stays live while the page is materialised.
         _mediaViewModel.TrackStarted += OnTrackStarted;
     }
 
@@ -55,20 +53,32 @@ public partial class LibraryViewModel : BaseViewModel
             Recent.RemoveAt(Recent.Count - 1);
     }
 
-    /// <summary>Refreshes favourites and history from the database.</summary>
+    private bool _loaded;
+
+    /// <summary>Loads favourites and history once; later calls are no-ops (mutations reload explicitly).</summary>
     public async Task LoadAsync()
     {
+        if (_loaded)
+            return;
+        await ReloadAsync();
+    }
+
+    private async Task ReloadAsync()
+    {
+        _loaded = false;
         await _libraryService.InitializeAsync();
+        var recent = await _libraryService.GetHistoryAsync(RecentDisplayLimit);
 
         Favorites.Clear();
         foreach (var favorite in _libraryService.Favorites)
             Favorites.Add(favorite);
 
         Recent.Clear();
-        foreach (var recent in await _libraryService.GetHistoryAsync(RecentDisplayLimit))
-            Recent.Add(recent);
+        foreach (var entry in recent)
+            Recent.Add(entry);
 
         HasFavorites = Favorites.Count > 0;
+        _loaded = true;
     }
 
     /// <summary>Removes one entry from the play history in the database and the UI.</summary>
@@ -107,12 +117,18 @@ public partial class LibraryViewModel : BaseViewModel
         if (_libraryService.IsFavorite(item.Kind, item.SourcePathOrUrl))
         {
             if (await _libraryService.RemoveFavoriteAsync(item.Kind, item.SourcePathOrUrl))
+            {
                 item.IsFavorite = false;
+                await ReloadAsync();
+            }
         }
         else
         {
             if (await _libraryService.AddFavoriteAsync(LibraryEntry.FromTrack(item)))
+            {
                 item.IsFavorite = true;
+                await ReloadAsync();
+            }
         }
     }
 
@@ -122,7 +138,7 @@ public partial class LibraryViewModel : BaseViewModel
             return;
 
         if (await _libraryService.RemoveFavoriteAsync(entry.Kind, entry.SourcePathOrUrl))
-            await LoadAsync();
+            await ReloadAsync();
     }
 
     public async Task AddFavoriteAsync(LibraryEntry? entry)
@@ -131,6 +147,6 @@ public partial class LibraryViewModel : BaseViewModel
             return;
 
         if (await _libraryService.AddFavoriteAsync(entry))
-            await LoadAsync();
+            await ReloadAsync();
     }
 }
