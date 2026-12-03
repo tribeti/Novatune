@@ -127,7 +127,6 @@ public partial class MediaViewModel : BaseViewModel
             }
         };
 
-        MediaPlayer.RealTimePlayback = true;
         _mediaPlaybackList.MaxPlayedItemsToKeepOpen = 3;
         _mediaPlaybackList.CurrentItemChanged += MediaPlaybackList_CurrentItemChanged;
         _mediaPlaybackList.ItemFailed += MediaPlaybackList_ItemFailed;
@@ -663,8 +662,6 @@ public partial class MediaViewModel : BaseViewModel
     {
         _dispatcherQueue.TryEnqueue(() =>
         {
-            CurrentTrack?.IsCurrent = false;
-
             if (args.NewItem is null)
             {
                 Title = string.Empty;
@@ -681,7 +678,6 @@ public partial class MediaViewModel : BaseViewModel
             var currentTrack = Playlist.FirstOrDefault(t => t.PlaybackItem == args.NewItem);
             if (currentTrack is not null)
             {
-                currentTrack.IsCurrent = true;
                 Title = currentTrack.Title;
                 CurrentImage = currentTrack.Thumbnail;
                 CurrentTrack = currentTrack;

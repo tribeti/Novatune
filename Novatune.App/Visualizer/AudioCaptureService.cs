@@ -86,6 +86,8 @@ public sealed class AudioCaptureService
 
     /// <summary>
     /// Maps a WinRT DeviceInformation.Id (a device-interface path) to the IMMDevice endpoint
+    /// ID string MMDeviceEnumerator.GetDevice expects. Endpoint IDs are opaque, so match by
+    /// equality or containment against the enumerated render endpoints.
     /// </summary>
     public string? ResolveEndpointId(string deviceInformationId)
     {
@@ -118,7 +120,7 @@ public sealed class AudioCaptureService
     private void Sync()
     {
         if (IsWanted())
-            StartCapture();
+            _ = Task.Run(StartCapture); // device open + StartRecording are blocking COM calls: keep them off the UI thread
         else
             StopCapture();
     }
@@ -198,10 +200,7 @@ public sealed class AudioCaptureService
             capture.StartRecording();
             bool stale;
             lock (_gate)
-            {
-                _retryDelayMs = InitialRetryDelayMs;
                 stale = _generation != generation;
-            }
             if (!IsWanted())
                 StopCapture();
             else if (stale)
@@ -310,7 +309,10 @@ public sealed class AudioCaptureService
         if (frames <= 0)
             return;
 
-        // local copy: safe even if an old and a new recorder briefly overlap
+        if (Volatile.Read(ref _retryDelayMs) != InitialRetryDelayMs)
+            lock (_gate)
+                _retryDelayMs = InitialRetryDelayMs;
+
         var mono = _scratch;
         if (mono.Length < frames)
             _scratch = mono = new float[frames];
@@ -349,7 +351,7 @@ public sealed class AudioCaptureService
         if (!IsWanted())
             return;
         if (e.Exception is not null)
-            RestartAfterDelay(500);
+            ScheduleRetryWithBackoff();
         else
             StartCapture();
     }
