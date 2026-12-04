@@ -199,7 +199,7 @@ public static class LibraryDatabase
         cmd.ExecuteNonQuery();
     }
 
-    public static List<LibraryEntry> GetHistory(int limit = 60)
+    public static List<LibraryEntry> GetHistory(int limit = HistoryCap)
     {
         var result = new List<LibraryEntry>();
 

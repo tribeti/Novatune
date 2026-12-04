@@ -26,8 +26,8 @@
                 Text="Online Playlist" />
             <Button
                 x:Uid="AddPlaylistButton"
-                AutomationProperties.AutomationId="AddPlaylistButton"
                 Margin="0,0,0,4"
+                AutomationProperties.AutomationId="AddPlaylistButton"
                 Click="AddPlaylist_Click"
                 Content="Add playlist"
                 RelativePanel.AlignRightWithPanel="True"
@@ -49,16 +49,17 @@
                             <Button
                                 Padding="8"
                                 HorizontalAlignment="Left"
+                                AutomationProperties.AutomationId="PlaylistEntryButton"
+                                AutomationProperties.Name="{x:Bind Title}"
                                 Background="Transparent"
                                 Click="PlaylistItem_Click"
                                 DataContext="{x:Bind}"
-                                ToolTipService.ToolTip="{x:Bind Title}"
-                                AutomationProperties.AutomationId="PlaylistEntryButton"
-                                AutomationProperties.Name="{x:Bind Title}">
+                                ToolTipService.ToolTip="{x:Bind Title}">
                                 <Button.ContextFlyout>
                                     <MenuFlyout>
                                         <MenuFlyoutItem
                                             x:Uid="PlayAllItem"
+                                            AutomationProperties.AutomationId="PlayAllItem"
                                             Click="PlayPlaylist_Click"
                                             Tag="{x:Bind}"
                                             Text="Play All">
@@ -68,6 +69,7 @@
                                         </MenuFlyoutItem>
                                         <MenuFlyoutItem
                                             x:Uid="RefreshItem"
+                                            AutomationProperties.AutomationId="RefreshItem"
                                             Click="RefreshPlaylist_Click"
                                             Tag="{x:Bind}"
                                             Text="Refresh">
@@ -77,6 +79,7 @@
                                         </MenuFlyoutItem>
                                         <MenuFlyoutItem
                                             x:Uid="RemovePlaylistItem"
+                                            AutomationProperties.AutomationId="RemovePlaylistItem"
                                             Click="RemovePlaylist_Click"
                                             Tag="{x:Bind}"
                                             Text="Remove">
@@ -159,6 +162,7 @@
                                         <MenuFlyout>
                                             <MenuFlyoutItem
                                                 x:Uid="PlayEntryItem"
+                                                AutomationProperties.AutomationId="PlayEntryItem"
                                                 Click="PlayEntry_Click"
                                                 Tag="{x:Bind}"
                                                 Text="Play">
@@ -168,6 +172,7 @@
                                             </MenuFlyoutItem>
                                             <MenuFlyoutItem
                                                 x:Uid="RemoveFavoriteItem"
+                                                AutomationProperties.AutomationId="RemoveFavoriteItem"
                                                 Click="RemoveFavorite_Click"
                                                 Tag="{x:Bind}"
                                                 Text="Remove from favourites">
@@ -220,8 +225,8 @@
                 Style="{StaticResource TitleTextBlockStyle}" />
             <Button
                 x:Uid="ClearRecentButton"
-                AutomationProperties.AutomationId="ClearRecentButton"
                 Margin="0,20,0,0"
+                AutomationProperties.AutomationId="ClearRecentButton"
                 Click="ClearRecent_Click"
                 Content="Clear all"
                 RelativePanel.AlignRightWithPanel="True"
@@ -254,6 +259,7 @@
                                         <MenuFlyout>
                                             <MenuFlyoutItem
                                                 x:Uid="PlayEntryItem"
+                                                AutomationProperties.AutomationId="PlayEntryItem"
                                                 Click="PlayEntry_Click"
                                                 Tag="{x:Bind}"
                                                 Text="Play">
@@ -263,6 +269,7 @@
                                             </MenuFlyoutItem>
                                             <MenuFlyoutItem
                                                 x:Uid="AddFavoriteItem"
+                                                AutomationProperties.AutomationId="AddFavoriteItem"
                                                 Click="AddFavorite_Click"
                                                 Tag="{x:Bind}"
                                                 Text="Add to favourites">
@@ -272,6 +279,7 @@
                                             </MenuFlyoutItem>
                                             <MenuFlyoutItem
                                                 x:Uid="RemoveHistoryItem"
+                                                AutomationProperties.AutomationId="RemoveHistoryItem"
                                                 Click="RemoveHistory_Click"
                                                 Tag="{x:Bind}"
                                                 Text="Remove from history">

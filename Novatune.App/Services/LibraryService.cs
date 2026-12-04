@@ -168,7 +168,7 @@ public class LibraryService
         }
     }
 
-    public async Task<List<LibraryEntry>> GetHistoryAsync(int limit = 60)
+    public async Task<List<LibraryEntry>> GetHistoryAsync(int limit = LibraryDatabase.HistoryCap)
     {
         await _semaphore.WaitAsync().ConfigureAwait(false);
         try

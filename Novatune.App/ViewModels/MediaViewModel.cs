@@ -560,7 +560,7 @@ public partial class MediaViewModel : BaseViewModel
         }
     }
 
-    public async void AddYoutubePlaylistToQueue(YoutubePlaylist playlist)
+    public async Task AddYoutubePlaylistToQueueAsync(YoutubePlaylist playlist)
     {
         if (playlist?.Videos is null || playlist.Videos.Count == 0)
             return;

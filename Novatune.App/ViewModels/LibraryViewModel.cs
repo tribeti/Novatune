@@ -13,7 +13,7 @@ namespace Novatune.App.ViewModels;
 /// </summary>
 public partial class LibraryViewModel : BaseViewModel
 {
-    private const int RecentDisplayLimit = 60;
+    private const int RecentDisplayLimit = LibraryDatabase.HistoryCap;
 
     private readonly LibraryService _libraryService;
     private readonly MediaViewModel _mediaViewModel;

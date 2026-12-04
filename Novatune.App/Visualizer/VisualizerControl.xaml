@@ -3,44 +3,43 @@
     x:Class="Novatune.App.Visualizer.VisualizerControl"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:canvas="using:Microsoft.Graphics.Canvas.UI.Xaml"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-    xmlns:canvas="using:Microsoft.Graphics.Canvas.UI.Xaml"
     mc:Ignorable="d">
 
     <UserControl.ContextFlyout>
         <MenuFlyout>
             <RadioMenuFlyoutItem
                 x:Uid="VizStyleBars"
-                Tag="Bars"
+                AutomationProperties.AutomationId="VizStyleBars"
+                Click="Style_Click"
                 GroupName="VizStyle"
                 IsChecked="True"
-                Click="Style_Click"
-                AutomationProperties.AutomationId="VizStyleBars" />
+                Tag="Bars" />
             <RadioMenuFlyoutItem
                 x:Uid="VizStyleCircular"
-                Tag="Circular"
-                GroupName="VizStyle"
+                AutomationProperties.AutomationId="VizStyleCircular"
                 Click="Style_Click"
-                AutomationProperties.AutomationId="VizStyleCircular" />
+                GroupName="VizStyle"
+                Tag="Circular" />
             <RadioMenuFlyoutItem
                 x:Uid="VizStyleWaveform"
-                Tag="Waveform"
-                GroupName="VizStyle"
+                AutomationProperties.AutomationId="VizStyleWaveform"
                 Click="Style_Click"
-                AutomationProperties.AutomationId="VizStyleWaveform" />
+                GroupName="VizStyle"
+                Tag="Waveform" />
             <RadioMenuFlyoutItem
                 x:Uid="VizStyleNone"
-                Tag="None"
-                GroupName="VizStyle"
+                AutomationProperties.AutomationId="VizStyleNone"
                 Click="Style_Click"
-                AutomationProperties.AutomationId="VizStyleNone" />
+                GroupName="VizStyle"
+                Tag="None" />
         </MenuFlyout>
     </UserControl.ContextFlyout>
 
     <canvas:CanvasControl
         x:Name="Canvas"
-        ClearColor="Transparent"
-        Draw="Canvas_Draw"
-        AutomationProperties.AutomationId="VizCanvas" />
+        AutomationProperties.AutomationId="VizCanvas"
+        ClearColor="Transparent" />
 </UserControl>

@@ -71,10 +71,11 @@ public sealed partial class LibraryPage : Page
         if (url is null)
             return;
 
-        var loading = await DialogService.ShowLoadingAsync(Strings.Get("Dialog_ImportingPlaylist"));
-
+        DialogService.LoadingDialog? loading = null;
         try
         {
+            loading = await DialogService.ShowLoadingAsync(Strings.Get("Dialog_ImportingPlaylist"));
+
             var playlist = await YoutubeService.GetPlaylistAsync(url);
             await loading.HideAsync();
 
@@ -95,25 +96,42 @@ public sealed partial class LibraryPage : Page
         catch (Exception ex)
         {
             Debug.WriteLine($"Import playlist failed: {ex.Message}");
-            await loading.HideAsync();
+            if (loading is not null)
+                await loading.HideAsync();
             await DialogService.ShowErrorAsync(Strings.Format("Dialog_ImportFailed", ex.Message));
         }
     }
 
-    private void PlaylistItem_Click(object sender, RoutedEventArgs e)
+    private async void PlaylistItem_Click(object sender, RoutedEventArgs e)
     {
         if (sender is Button button && button.DataContext is YoutubePlaylist playlist)
         {
-            ViewModel.AddYoutubePlaylistToQueue(playlist);
+            try
+            {
+                await ViewModel.AddYoutubePlaylistToQueueAsync(playlist);
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"Add playlist to queue failed: {ex.Message}");
+                await DialogService.ShowErrorAsync(Strings.Format("Dialog_ImportFailed", ex.Message));
+            }
             this.Frame.Navigate(typeof(HomePage));
         }
     }
 
-    private void PlayPlaylist_Click(object sender, RoutedEventArgs e)
+    private async void PlayPlaylist_Click(object sender, RoutedEventArgs e)
     {
         if (sender is MenuFlyoutItem item && item.Tag is YoutubePlaylist playlist)
         {
-            ViewModel.AddYoutubePlaylistToQueue(playlist);
+            try
+            {
+                await ViewModel.AddYoutubePlaylistToQueueAsync(playlist);
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"Add playlist to queue failed: {ex.Message}");
+                await DialogService.ShowErrorAsync(Strings.Format("Dialog_ImportFailed", ex.Message));
+            }
             this.Frame.Navigate(typeof(HomePage));
         }
     }
@@ -137,10 +155,11 @@ public sealed partial class LibraryPage : Page
             return;
 
         _isRefreshingPlaylist = true;
-        var loading = await DialogService.ShowLoadingAsync(Strings.Get("Dialog_RefreshingPlaylist"));
-
+        DialogService.LoadingDialog? loading = null;
         try
         {
+            loading = await DialogService.ShowLoadingAsync(Strings.Get("Dialog_RefreshingPlaylist"));
+
             var refreshedPlaylist = await YoutubeService.GetPlaylistAsync(playlist.PlaylistUrl);
             if (refreshedPlaylist is null)
             {
@@ -155,15 +174,16 @@ public sealed partial class LibraryPage : Page
         catch (Exception ex)
         {
             Debug.WriteLine($"Refresh playlist failed: {ex.Message}");
-            await loading.HideAsync();
+            if (loading is not null)
+                await loading.HideAsync();
             await DialogService.ShowErrorAsync(Strings.Format("Dialog_RefreshFailed", ex.Message));
         }
         finally
         {
-            await loading.HideAsync();
+            if (loading is not null)
+                await loading.HideAsync();
             _isRefreshingPlaylist = false;
         }
-
     }
 
     private void LibraryEntry_Click(object sender, RoutedEventArgs e)

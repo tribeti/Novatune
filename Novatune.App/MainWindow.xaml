@@ -163,6 +163,7 @@
                         <Slider
                             x:Name="Media_Timeline"
                             VerticalAlignment="Center"
+                            AutomationProperties.AutomationId="Media_Timeline"
                             Loaded="Media_Timeline_Loaded"
                             Maximum="{x:Bind ViewModel.MediaDuration, Mode=OneWay}"
                             RelativePanel.LeftOf="Duration_Txt"
@@ -299,11 +300,12 @@
                 <FontIcon
                     x:Name="Volume"
                     Margin="0,6,12,0"
-                    RelativePanel.RightOf="MediaLoading"
-                    Glyph="&#xE767;" />
+                    Glyph="&#xE767;"
+                    RelativePanel.RightOf="MediaLoading" />
 
                 <Slider
                     x:Name="Volume_Slider"
+                    AutomationProperties.AutomationId="Volume_Slider"
                     RelativePanel.AlignRightWithPanel="True"
                     RelativePanel.RightOf="Volume"
                     Value="{x:Bind ViewModel.Volume, Mode=TwoWay}" />

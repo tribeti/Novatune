@@ -61,6 +61,8 @@ public sealed partial class VisualizerControl : UserControl
 
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
+        Canvas.Draw -= Canvas_Draw;
+        Canvas.Draw += Canvas_Draw;
         _capture.MonoChunkAvailable -= _analyzer.Push;
         _capture.MonoChunkAvailable += _analyzer.Push;
         _capture.WindowVisibleChanged -= OnWindowVisibleChanged;
@@ -80,6 +82,7 @@ public sealed partial class VisualizerControl : UserControl
         _capture.WindowVisibleChanged -= OnWindowVisibleChanged;
         _vm.PropertyChanged -= VmPropertyChanged;
         ActualThemeChanged -= OnActualThemeChanged;
+        Canvas.Draw -= Canvas_Draw;
         _capture.SetRequested(false);
         UnsubscribeRendering();
         Array.Clear(_display);
