@@ -135,6 +135,12 @@
   <data name="MediaLoading.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>Đang tải phát nhạc</value>
   </data>
+  <data name="Media_Timeline.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Thanh thời gian phát</value>
+  </data>
+  <data name="Volume_Slider.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Âm lượng</value>
+  </data>
   <data name="NavHome.Content" xml:space="preserve">
     <value>Trang chủ</value>
   </data>

@@ -135,6 +135,12 @@
   <data name="MediaLoading.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>Loading media</value>
   </data>
+  <data name="Media_Timeline.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Media timeline</value>
+  </data>
+  <data name="Volume_Slider.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Volume</value>
+  </data>
   <data name="NavHome.Content" xml:space="preserve">
     <value>Home</value>
   </data>

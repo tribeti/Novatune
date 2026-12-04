@@ -109,13 +109,13 @@ public sealed partial class LibraryPage : Page
             try
             {
                 await ViewModel.AddYoutubePlaylistToQueueAsync(playlist);
+                this.Frame.Navigate(typeof(HomePage));
             }
             catch (Exception ex)
             {
                 Debug.WriteLine($"Add playlist to queue failed: {ex.Message}");
                 await DialogService.ShowErrorAsync(Strings.Format("Dialog_ImportFailed", ex.Message));
             }
-            this.Frame.Navigate(typeof(HomePage));
         }
     }
 
@@ -126,13 +126,13 @@ public sealed partial class LibraryPage : Page
             try
             {
                 await ViewModel.AddYoutubePlaylistToQueueAsync(playlist);
+                this.Frame.Navigate(typeof(HomePage));
             }
             catch (Exception ex)
             {
                 Debug.WriteLine($"Add playlist to queue failed: {ex.Message}");
                 await DialogService.ShowErrorAsync(Strings.Format("Dialog_ImportFailed", ex.Message));
             }
-            this.Frame.Navigate(typeof(HomePage));
         }
     }
 

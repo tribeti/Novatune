@@ -68,11 +68,9 @@
                                     Padding="6"
                                     VerticalAlignment="Center"
                                     AutomationProperties.AutomationId="AddToQueueButton"
-                                    AutomationProperties.Name="Add to queue"
                                     Click="AddtoQueue_Btn_Click"
                                     ClickMode="Press"
-                                    Tag="{x:Bind}"
-                                    ToolTipService.ToolTip="Add to queue">
+                                    Tag="{x:Bind}">
                                     <FontIcon FontSize="14" Glyph="&#xE710;" />
                                 </Button>
                             </Grid>
@@ -162,6 +160,7 @@
 
                         <Slider
                             x:Name="Media_Timeline"
+                            x:Uid="Media_Timeline"
                             VerticalAlignment="Center"
                             AutomationProperties.AutomationId="Media_Timeline"
                             Loaded="Media_Timeline_Loaded"
@@ -305,6 +304,7 @@
 
                 <Slider
                     x:Name="Volume_Slider"
+                    x:Uid="Volume_Slider"
                     AutomationProperties.AutomationId="Volume_Slider"
                     RelativePanel.AlignRightWithPanel="True"
                     RelativePanel.RightOf="Volume"

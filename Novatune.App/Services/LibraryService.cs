@@ -134,16 +134,18 @@ public class LibraryService
         });
     }
 
-    public async Task RemoveHistoryAsync(SourceKind kind, string sourcePathOrUrl)
+    public async Task<bool> RemoveHistoryAsync(SourceKind kind, string sourcePathOrUrl)
     {
         await _semaphore.WaitAsync().ConfigureAwait(false);
         try
         {
             await Task.Run(() => LibraryDatabase.RemoveHistory(kind, sourcePathOrUrl)).ConfigureAwait(false);
+            return true;
         }
         catch (Exception ex)
         {
             Debug.WriteLine($"Failed to remove history entry: {ex.Message}");
+            return false;
         }
         finally
         {
@@ -151,16 +153,18 @@ public class LibraryService
         }
     }
 
-    public async Task ClearHistoryAsync()
+    public async Task<bool> ClearHistoryAsync()
     {
         await _semaphore.WaitAsync().ConfigureAwait(false);
         try
         {
             await Task.Run(LibraryDatabase.ClearHistory).ConfigureAwait(false);
+            return true;
         }
         catch (Exception ex)
         {
             Debug.WriteLine($"Failed to clear history: {ex.Message}");
+            return false;
         }
         finally
         {
@@ -174,11 +178,6 @@ public class LibraryService
         try
         {
             return await Task.Run(() => LibraryDatabase.GetHistory(limit)).ConfigureAwait(false);
-        }
-        catch (Exception ex)
-        {
-            Debug.WriteLine($"Failed to read history: {ex.Message}");
-            return [];
         }
         finally
         {

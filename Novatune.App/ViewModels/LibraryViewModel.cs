@@ -1,7 +1,10 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using Novatune.App.Models;
 using Novatune.App.Services;
+using System;
 using System.Collections.ObjectModel;
+using System.Diagnostics;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace Novatune.App.ViewModels;
@@ -54,6 +57,7 @@ public partial class LibraryViewModel : BaseViewModel
     }
 
     private bool _loaded;
+    private readonly SemaphoreSlim _loadSemaphore = new(1, 1);
 
     /// <summary>Loads favourites and history once; later calls are no-ops (mutations reload explicitly).</summary>
     public async Task LoadAsync()
@@ -65,20 +69,33 @@ public partial class LibraryViewModel : BaseViewModel
 
     private async Task ReloadAsync()
     {
-        _loaded = false;
-        await _libraryService.InitializeAsync();
-        var recent = await _libraryService.GetHistoryAsync(RecentDisplayLimit);
+        await _loadSemaphore.WaitAsync();
+        try
+        {
+            _loaded = false;
+            await _libraryService.InitializeAsync();
+            var recent = await _libraryService.GetHistoryAsync(RecentDisplayLimit);
 
-        Favorites.Clear();
-        foreach (var favorite in _libraryService.Favorites)
-            Favorites.Add(favorite);
+            Favorites.Clear();
+            foreach (var favorite in _libraryService.Favorites)
+                Favorites.Add(favorite);
 
-        Recent.Clear();
-        foreach (var entry in recent)
-            Recent.Add(entry);
+            Recent.Clear();
+            foreach (var entry in recent)
+                Recent.Add(entry);
 
-        HasFavorites = Favorites.Count > 0;
-        _loaded = true;
+            HasFavorites = Favorites.Count > 0;
+            _loaded = true;
+        }
+        catch (Exception ex)
+        {
+            // _loaded stays false so LoadAsync can retry after a failed load
+            Debug.WriteLine($"Failed to load library: {ex.Message}");
+        }
+        finally
+        {
+            _loadSemaphore.Release();
+        }
     }
 
     /// <summary>Removes one entry from the play history in the database and the UI.</summary>
@@ -87,7 +104,8 @@ public partial class LibraryViewModel : BaseViewModel
         if (entry is null)
             return;
 
-        await _libraryService.RemoveHistoryAsync(entry.Kind, entry.SourcePathOrUrl);
+        if (!await _libraryService.RemoveHistoryAsync(entry.Kind, entry.SourcePathOrUrl))
+            return;
 
         for (int i = Recent.Count - 1; i >= 0; i--)
         {
@@ -99,8 +117,8 @@ public partial class LibraryViewModel : BaseViewModel
     /// <summary>Clears the entire play history from the database and the UI.</summary>
     public async Task ClearRecentAsync()
     {
-        await _libraryService.ClearHistoryAsync();
-        Recent.Clear();
+        if (await _libraryService.ClearHistoryAsync())
+            Recent.Clear();
     }
 
     /// <summary>Replays a library entry now.</summary>
