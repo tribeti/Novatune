@@ -35,9 +35,11 @@ public partial class App : Application
         var language = settingsService.Settings.Language;
         Microsoft.Windows.Globalization.ApplicationLanguages.PrimaryLanguageOverride = language is AppSettings.DefaultLanguage or "vi-VN" ? language : AppSettings.DefaultLanguage;
 
-        _ = Services.GetRequiredService<LibraryViewModel>();
         MainWindow = new MainWindow();
         MainWindow.Activate();
+
+        MainWindow.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+            _ = Services.GetRequiredService<LibraryViewModel>());
     }
 
     private static ServiceProvider ConfigureServices()
@@ -45,11 +47,20 @@ public partial class App : Application
         var services = new ServiceCollection();
         services.AddSingleton<MediaViewModel>();
         services.AddSingleton<LibraryViewModel>();
+        services.AddSingleton<PlaylistViewModel>();
         services.AddSingleton<SettingsService>();
         services.AddSingleton<PlaylistStorageService>();
         services.AddSingleton<LibraryService>();
         services.AddSingleton<DiscordRpcService>();
         services.AddSingleton<Visualizer.AudioCaptureService>();
+        services.AddSingleton<StreamResolver>();
+        services.AddSingleton<DialogService>();
+        services.AddSingleton<YoutubeService>();
+        services.AddSingleton<RadioService>();
+        services.AddSingleton<TVService>();
+        services.AddSingleton<SearchService>();
+        services.AddSingleton<LibraryDatabase>();
+        services.AddSingleton<PlaylistDatabase>();
         return services.BuildServiceProvider();
     }
 }

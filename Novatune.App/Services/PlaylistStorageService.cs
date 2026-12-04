@@ -13,10 +13,18 @@ public class PlaylistStorageService
     private const int RefreshConcurrency = 2;
     private static readonly TimeSpan RefreshInterval = TimeSpan.FromHours(24);
     private readonly SemaphoreSlim _semaphore = new(1, 1);
+    private readonly PlaylistDatabase _database;
+    private readonly YoutubeService _youtubeService;
     private List<YoutubePlaylist> _playlists = [];
     private bool _isLoaded;
     private bool _refreshStarted;
     private Task _refreshTask = Task.CompletedTask;
+
+    public PlaylistStorageService(PlaylistDatabase database, YoutubeService youtubeService)
+    {
+        _database = database;
+        _youtubeService = youtubeService;
+    }
 
     public IReadOnlyList<YoutubePlaylist> Playlists => _playlists;
     public Task RefreshTask => _refreshTask;
@@ -59,8 +67,8 @@ public class PlaylistStorageService
             {
                 _playlists = await Task.Run(() =>
                 {
-                    PlaylistDatabase.InitializeDatabase();
-                    return PlaylistDatabase.GetAllPlaylists();
+                    _database.InitializeDatabase();
+                    return _database.GetAllPlaylists();
                 }).ConfigureAwait(false);
                 _isLoaded = true;
             }
@@ -83,7 +91,7 @@ public class PlaylistStorageService
 
         try
         {
-            await Task.Run(() => PlaylistDatabase.UpsertPlaylist(playlist)).ConfigureAwait(false);
+            await Task.Run(() => _database.UpsertPlaylist(playlist)).ConfigureAwait(false);
             int index = _playlists.FindIndex(p => p.PlaylistId == playlist.PlaylistId);
             if (index >= 0)
                 _playlists[index] = playlist;
@@ -108,7 +116,7 @@ public class PlaylistStorageService
 
         try
         {
-            await Task.Run(() => PlaylistDatabase.DeletePlaylist(playlistId)).ConfigureAwait(false);
+            await Task.Run(() => _database.DeletePlaylist(playlistId)).ConfigureAwait(false);
             _playlists.RemoveAll(p => p.PlaylistId == playlistId);
         }
         catch (Exception ex)
@@ -134,7 +142,7 @@ public class PlaylistStorageService
             await throttler.WaitAsync().ConfigureAwait(false);
             try
             {
-                var refreshedPlaylist = await YoutubeService.GetPlaylistAsync(target.PlaylistUrl)
+                var refreshedPlaylist = await _youtubeService.GetPlaylistAsync(target.PlaylistUrl)
                     .ConfigureAwait(false);
 
                 return new PlaylistRefreshResult(target.PlaylistId, refreshedPlaylist);
@@ -174,11 +182,7 @@ public class PlaylistStorageService
 
             if (applied.Count > 0)
             {
-                await Task.Run(() =>
-                {
-                    foreach (var p in applied)
-                        PlaylistDatabase.UpsertPlaylist(p);
-                }).ConfigureAwait(false);
+                await Task.Run(() => _database.UpsertPlaylists(applied)).ConfigureAwait(false);
             }
         }
         finally

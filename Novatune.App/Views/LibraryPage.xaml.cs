@@ -7,7 +7,6 @@ using Novatune.App.Models;
 using Novatune.App.Services;
 using Novatune.App.ViewModels;
 using System;
-using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Threading.Tasks;
 
@@ -15,18 +14,19 @@ namespace Novatune.App.Views;
 
 public sealed partial class LibraryPage : Page
 {
-    public ObservableCollection<YoutubePlaylist> OnlinePlaylistItems { get; } = [];
     public LibraryViewModel Vm { get; }
+    public PlaylistViewModel PlaylistsVm { get; }
 
     private readonly MediaViewModel ViewModel = App.Current.Services.GetRequiredService<MediaViewModel>();
-    private readonly PlaylistStorageService _playlistStorage = App.Current.Services.GetRequiredService<PlaylistStorageService>();
+    private readonly DialogService _dialogService = App.Current.Services.GetRequiredService<DialogService>();
     private bool _isRefreshingPlaylist;
 
     public LibraryPage()
     {
         InitializeComponent();
         Vm = App.Current.Services.GetRequiredService<LibraryViewModel>();
-        LoadPlaylists();
+        PlaylistsVm = App.Current.Services.GetRequiredService<PlaylistViewModel>();
+        _ = PlaylistsVm.LoadAsync();
     }
 
     protected override void OnNavigatedTo(NavigationEventArgs e)
@@ -35,35 +35,9 @@ public sealed partial class LibraryPage : Page
         _ = Vm.LoadAsync();
     }
 
-    private async void LoadPlaylists()
-    {
-        try
-        {
-            await _playlistStorage.InitializeAsync();
-            RefreshPlaylistItems();
-
-            await _playlistStorage.RefreshTask;
-            RefreshPlaylistItems();
-        }
-        catch (Exception ex)
-        {
-            Debug.WriteLine($"Failed to load playlists: {ex.Message}");
-        }
-    }
-
-    private void RefreshPlaylistItems()
-    {
-        OnlinePlaylistItems.Clear();
-
-        foreach (var playlist in _playlistStorage.Playlists)
-        {
-            OnlinePlaylistItems.Add(playlist);
-        }
-    }
-
     private async void AddPlaylist_Click(object sender, RoutedEventArgs e)
     {
-        var url = await DialogService.ShowInputAsync(
+        var url = await _dialogService.ShowInputAsync(
             Strings.Get("Dialog_ImportPlaylistTitle"),
             "https://youtube.com/playlist?list=...",
             Strings.Get("Dialog_Import"),
@@ -74,31 +48,23 @@ public sealed partial class LibraryPage : Page
         DialogService.LoadingDialog? loading = null;
         try
         {
-            loading = await DialogService.ShowLoadingAsync(Strings.Get("Dialog_ImportingPlaylist"));
+            loading = await _dialogService.ShowLoadingAsync(Strings.Get("Dialog_ImportingPlaylist"));
 
-            var playlist = await YoutubeService.GetPlaylistAsync(url);
+            var playlist = await PlaylistsVm.ImportAsync(url);
             await loading.HideAsync();
 
             if (playlist is null)
             {
-                await DialogService.ShowErrorAsync(Strings.Get("Dialog_FailedToLoadPlaylist"));
+                await _dialogService.ShowErrorAsync(Strings.Get("Dialog_FailedToLoadPlaylist"));
                 return;
             }
-
-            await _playlistStorage.AddAsync(playlist);
-            for (int i = OnlinePlaylistItems.Count - 1; i >= 0; i--)
-            {
-                if (OnlinePlaylistItems[i].PlaylistId == playlist.PlaylistId)
-                    OnlinePlaylistItems.RemoveAt(i);
-            }
-            OnlinePlaylistItems.Add(playlist);
         }
         catch (Exception ex)
         {
             Debug.WriteLine($"Import playlist failed: {ex.Message}");
             if (loading is not null)
                 await loading.HideAsync();
-            await DialogService.ShowErrorAsync(Strings.Format("Dialog_ImportFailed", ex.Message));
+            await _dialogService.ShowErrorAsync(Strings.Format("Dialog_ImportFailed", ex.Message));
         }
     }
 
@@ -114,7 +80,7 @@ public sealed partial class LibraryPage : Page
             catch (Exception ex)
             {
                 Debug.WriteLine($"Add playlist to queue failed: {ex.Message}");
-                await DialogService.ShowErrorAsync(Strings.Format("Dialog_ImportFailed", ex.Message));
+                await _dialogService.ShowErrorAsync(Strings.Format("Dialog_ImportFailed", ex.Message));
             }
         }
     }
@@ -131,7 +97,7 @@ public sealed partial class LibraryPage : Page
             catch (Exception ex)
             {
                 Debug.WriteLine($"Add playlist to queue failed: {ex.Message}");
-                await DialogService.ShowErrorAsync(Strings.Format("Dialog_ImportFailed", ex.Message));
+                await _dialogService.ShowErrorAsync(Strings.Format("Dialog_ImportFailed", ex.Message));
             }
         }
     }
@@ -140,11 +106,14 @@ public sealed partial class LibraryPage : Page
     {
         if (sender is MenuFlyoutItem item && item.Tag is YoutubePlaylist playlist)
         {
-            await _playlistStorage.RemoveAsync(playlist.PlaylistId);
-            for (int i = OnlinePlaylistItems.Count - 1; i >= 0; i--)
+            try
             {
-                if (OnlinePlaylistItems[i].PlaylistId == playlist.PlaylistId)
-                    OnlinePlaylistItems.RemoveAt(i);
+                await PlaylistsVm.RemoveAsync(playlist);
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"Remove playlist failed: {ex.Message}");
+                await _dialogService.ShowErrorAsync(Strings.Format("Dialog_RemovePlaylistFailed", ex.Message));
             }
         }
     }
@@ -158,30 +127,23 @@ public sealed partial class LibraryPage : Page
         DialogService.LoadingDialog? loading = null;
         try
         {
-            loading = await DialogService.ShowLoadingAsync(Strings.Get("Dialog_RefreshingPlaylist"));
+            loading = await _dialogService.ShowLoadingAsync(Strings.Get("Dialog_RefreshingPlaylist"));
 
-            var refreshedPlaylist = await YoutubeService.GetPlaylistAsync(playlist.PlaylistUrl);
+            var refreshedPlaylist = await PlaylistsVm.RefreshAsync(playlist);
+            await loading.HideAsync();
+
             if (refreshedPlaylist is null)
-            {
-                await loading.HideAsync();
-                await DialogService.ShowErrorAsync(Strings.Get("Dialog_FailedToRefreshPlaylist"));
-                return;
-            }
-
-            await _playlistStorage.AddAsync(refreshedPlaylist);
-            RefreshPlaylistItems();
+                await _dialogService.ShowErrorAsync(Strings.Get("Dialog_FailedToRefreshPlaylist"));
         }
         catch (Exception ex)
         {
             Debug.WriteLine($"Refresh playlist failed: {ex.Message}");
             if (loading is not null)
                 await loading.HideAsync();
-            await DialogService.ShowErrorAsync(Strings.Format("Dialog_RefreshFailed", ex.Message));
+            await _dialogService.ShowErrorAsync(Strings.Format("Dialog_RefreshFailed", ex.Message));
         }
         finally
         {
-            if (loading is not null)
-                await loading.HideAsync();
             _isRefreshingPlaylist = false;
         }
     }
@@ -208,7 +170,7 @@ public sealed partial class LibraryPage : Page
         catch (Exception ex)
         {
             Debug.WriteLine($"Failed to play library entry: {ex.Message}");
-            await DialogService.ShowErrorAsync(Strings.Get("Dialog_LibraryPlayFailed"));
+            await _dialogService.ShowErrorAsync(Strings.Get("Dialog_LibraryPlayFailed"));
         }
     }
 
@@ -232,7 +194,7 @@ public sealed partial class LibraryPage : Page
 
     private async void ClearRecent_Click(object sender, RoutedEventArgs e)
     {
-        bool confirmed = await DialogService.ShowConfirmAsync(
+        bool confirmed = await _dialogService.ShowConfirmAsync(
             Strings.Get("Dialog_ClearRecentTitle"),
             Strings.Get("Dialog_ClearRecentConfirm"),
             Strings.Get("Dialog_ClearRecent"),

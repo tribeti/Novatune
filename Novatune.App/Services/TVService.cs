@@ -12,9 +12,9 @@ using System.Threading.Tasks;
 
 namespace Novatune.App.Services;
 
-public static class TVService
+public sealed class TVService
 {
-    private static readonly HttpClient _http = new(new SocketsHttpHandler
+    private readonly HttpClient _http = new(new SocketsHttpHandler
     {
         PooledConnectionLifetime = TimeSpan.FromMinutes(5),
         AutomaticDecompression = DecompressionMethods.All
@@ -23,19 +23,19 @@ public static class TVService
         Timeout = TimeSpan.FromSeconds(15)
     };
 
-    private static readonly MemoryCache _searchCache = new(new MemoryCacheOptions
+    private readonly MemoryCache _searchCache = new(new MemoryCacheOptions
     {
         SizeLimit = 100
     });
 
 
-    static TVService()
+    public TVService()
     {
         _http.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "Novatune/1.0 (mailto:contact@novatune.app)");
         _http.DefaultRequestHeaders.TryAddWithoutValidation("Accept", "application/json");
     }
 
-    public static async Task<List<IptvChannel>> SearchChannelsAsync(string keyword, CancellationToken cancellationToken = default)
+    public async Task<List<IptvChannel>> SearchChannelsAsync(string keyword, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(keyword))
             return [];

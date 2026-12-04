@@ -13,11 +13,11 @@ using YoutubeExplode.Common;
 
 namespace Novatune.App.Services;
 
-public static class YoutubeService
+public sealed class YoutubeService
 {
     private const int MaxResults = 20;
 
-    private static readonly HttpClient _httpClient = new(new SocketsHttpHandler
+    private readonly HttpClient _httpClient = new(new SocketsHttpHandler
     {
         PooledConnectionLifetime = TimeSpan.FromMinutes(5),
         AutomaticDecompression = DecompressionMethods.All
@@ -26,14 +26,19 @@ public static class YoutubeService
         Timeout = TimeSpan.FromSeconds(15)
     };
 
-    private static readonly YoutubeClient _youtube = new(_httpClient);
+    private readonly YoutubeClient _youtube;
 
-    private static readonly MemoryCache _cache = new(new MemoryCacheOptions
+    private readonly MemoryCache _cache = new(new MemoryCacheOptions
     {
         SizeLimit = 200
     });
 
-    public static async Task<List<YoutubeItem>> SearchVideosAsync(string keyword, CancellationToken cancellationToken = default)
+    public YoutubeService()
+    {
+        _youtube = new YoutubeClient(_httpClient);
+    }
+
+    public async Task<List<YoutubeItem>> SearchVideosAsync(string keyword, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(keyword))
         {
@@ -84,7 +89,7 @@ public static class YoutubeService
         }
     }
 
-    public static async Task<YoutubePlaylist?> GetPlaylistAsync(string playlistUrl, CancellationToken cancellationToken = default)
+    public async Task<YoutubePlaylist?> GetPlaylistAsync(string playlistUrl, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(playlistUrl))
         {

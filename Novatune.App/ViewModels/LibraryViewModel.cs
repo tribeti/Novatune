@@ -14,7 +14,7 @@ namespace Novatune.App.ViewModels;
 /// Owns the displayed collections and library actions; playback is delegated
 /// to MediaViewModel, persistence to LibraryService.
 /// </summary>
-public partial class LibraryViewModel : BaseViewModel
+public partial class LibraryViewModel : ObservableObject
 {
     private const int RecentDisplayLimit = LibraryDatabase.HistoryCap;
 
