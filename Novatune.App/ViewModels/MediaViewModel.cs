@@ -22,7 +22,7 @@ using WinRT.Interop;
 
 namespace Novatune.App.ViewModels;
 
-public partial class MediaViewModel : BaseViewModel
+public partial class MediaViewModel : ObservableObject
 {
     public MediaPlayer MediaPlayer { get; } = new();
     private readonly MediaPlaybackList _mediaPlaybackList = new();

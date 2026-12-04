@@ -1,9 +1,9 @@
+using CommunityToolkit.Mvvm.ComponentModel;
 using Novatune.App.Models;
 using Novatune.App.Services;
 using System;
 using System.Collections.ObjectModel;
 using System.Diagnostics;
-using System.Linq;
 using System.Threading.Tasks;
 
 namespace Novatune.App.ViewModels;
@@ -12,7 +12,7 @@ namespace Novatune.App.ViewModels;
 /// View model for the Library page's online playlists: load, import, refresh, remove.
 /// Favourites and history live in LibraryViewModel; playback is delegated to MediaViewModel.
 /// </summary>
-public partial class PlaylistViewModel : BaseViewModel
+public partial class PlaylistViewModel : ObservableObject
 {
     private readonly PlaylistStorageService _storage;
     private readonly YoutubeService _youtubeService;

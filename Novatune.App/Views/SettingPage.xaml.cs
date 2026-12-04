@@ -75,7 +75,6 @@ public sealed partial class SettingPage : Page
         if (language == _settingsService.Settings.Language)
             return;
 
-        // restarting tears down the current playback session - ask before losing it
         if (_mediaViewModel.IsPlaying || _mediaViewModel.Playlist.Count > 0)
         {
             var confirmed = await _dialogService.ShowConfirmAsync(
@@ -103,7 +102,6 @@ public sealed partial class SettingPage : Page
         Microsoft.Windows.Globalization.ApplicationLanguages.PrimaryLanguageOverride = language;
         Strings.Reset();
         Microsoft.Windows.AppLifecycle.AppInstance.Restart("");
-        _mediaViewModel.UpdateDiscordPresence();
     }
 
     private void RestoreLanguageSelection()
