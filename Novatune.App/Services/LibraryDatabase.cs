@@ -119,27 +119,33 @@ public class LibraryDatabase
         ArgumentNullException.ThrowIfNull(entry);
 
         using var db = CreateConnection();
+        using var transaction = db.BeginTransaction();
 
         using var cmd = new SqliteCommand(
             """
             INSERT INTO Favorites (Kind, Title, Subtitle, SourcePathOrUrl, ThumbnailUrl, SavedAt)
             VALUES (@Kind, @Title, @Subtitle, @SourcePathOrUrl, @ThumbnailUrl, @SavedAt)
             ON CONFLICT(Kind, SourcePathOrUrl) DO NOTHING;
-            """, db);
+            """, db, transaction);
 
         BindEntry(cmd, entry);
-        return cmd.ExecuteNonQuery() > 0;
+        bool added = cmd.ExecuteNonQuery() > 0;
+        transaction.Commit();
+        return added;
     }
 
     public bool RemoveFavorite(SourceKind kind, string sourcePathOrUrl)
     {
         using var db = CreateConnection();
+        using var transaction = db.BeginTransaction();
 
-        using var cmd = new SqliteCommand("DELETE FROM Favorites WHERE Kind = @Kind AND SourcePathOrUrl = @SourcePathOrUrl;", db);
+        using var cmd = new SqliteCommand("DELETE FROM Favorites WHERE Kind = @Kind AND SourcePathOrUrl = @SourcePathOrUrl;", db, transaction);
 
         cmd.Parameters.AddWithValue("@Kind", (int) kind);
         cmd.Parameters.AddWithValue("@SourcePathOrUrl", sourcePathOrUrl ?? string.Empty);
-        return cmd.ExecuteNonQuery() > 0;
+        bool removed = cmd.ExecuteNonQuery() > 0;
+        transaction.Commit();
+        return removed;
     }
 
     #endregion
@@ -155,13 +161,15 @@ public class LibraryDatabase
         ArgumentNullException.ThrowIfNull(entry);
 
         using var db = CreateConnection();
+        // replay must not lose the row between delete and insert
+        using var transaction = db.BeginTransaction();
 
         using (var cmd = new SqliteCommand(
             """
             DELETE FROM PlayHistory WHERE Kind = @Kind AND SourcePathOrUrl = @SourcePathOrUrl;
             INSERT INTO PlayHistory (Kind, Title, Subtitle, SourcePathOrUrl, ThumbnailUrl, PlayedAt)
             VALUES (@Kind, @Title, @Subtitle, @SourcePathOrUrl, @ThumbnailUrl, @PlayedAt);
-            """, db))
+            """, db, transaction))
         {
             BindEntry(cmd, entry, timestampName: "@PlayedAt");
             cmd.ExecuteNonQuery();
@@ -172,32 +180,38 @@ public class LibraryDatabase
             DELETE FROM PlayHistory WHERE Id NOT IN (
                 SELECT Id FROM PlayHistory ORDER BY PlayedAt DESC, Id DESC LIMIT @Cap
             );
-            """, db))
+            """, db, transaction))
         {
             trimCmd.Parameters.AddWithValue("@Cap", HistoryCap);
             trimCmd.ExecuteNonQuery();
         }
+
+        transaction.Commit();
     }
 
     /// <summary>Deletes the play-history rows for one media.</summary>
     public void RemoveHistory(SourceKind kind, string sourcePathOrUrl)
     {
         using var db = CreateConnection();
+        using var transaction = db.BeginTransaction();
 
         using var cmd = new SqliteCommand(
-            "DELETE FROM PlayHistory WHERE Kind = @Kind AND SourcePathOrUrl = @SourcePathOrUrl;", db);
+            "DELETE FROM PlayHistory WHERE Kind = @Kind AND SourcePathOrUrl = @SourcePathOrUrl;", db, transaction);
         cmd.Parameters.AddWithValue("@Kind", (int) kind);
         cmd.Parameters.AddWithValue("@SourcePathOrUrl", sourcePathOrUrl);
         cmd.ExecuteNonQuery();
+        transaction.Commit();
     }
 
     /// <summary>Deletes every play-history row.</summary>
     public void ClearHistory()
     {
         using var db = CreateConnection();
+        using var transaction = db.BeginTransaction();
 
-        using var cmd = new SqliteCommand("DELETE FROM PlayHistory;", db);
+        using var cmd = new SqliteCommand("DELETE FROM PlayHistory;", db, transaction);
         cmd.ExecuteNonQuery();
+        transaction.Commit();
     }
 
     public List<LibraryEntry> GetHistory(int limit = HistoryCap)

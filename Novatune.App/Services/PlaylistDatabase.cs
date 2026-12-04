@@ -170,67 +170,83 @@ public class PlaylistDatabase
         fkCmd.ExecuteNonQuery();
 
         using var transaction = db.BeginTransaction();
+        UpsertPlaylistCore(db, transaction, playlist);
+        transaction.Commit();
+    }
 
-        try
+    /// <summary>
+    /// Inserts or replaces several playlists in ONE transaction: 1 fsync for the whole
+    /// batch and all-or-nothing semantics (a crash leaves no half-refreshed state).
+    /// </summary>
+    public void UpsertPlaylists(IReadOnlyList<YoutubePlaylist> playlists)
+    {
+        ArgumentNullException.ThrowIfNull(playlists);
+        if (playlists.Count == 0)
+            return;
+
+        using var db = CreateConnection();
+
+        using var fkCmd = new SqliteCommand("PRAGMA foreign_keys=ON;", db);
+        fkCmd.ExecuteNonQuery();
+
+        using var transaction = db.BeginTransaction();
+        foreach (var playlist in playlists)
+            UpsertPlaylistCore(db, transaction, playlist);
+        transaction.Commit();
+    }
+
+    private static void UpsertPlaylistCore(SqliteConnection db, SqliteTransaction transaction, YoutubePlaylist playlist)
+    {
+        using (var cmd = new SqliteCommand(
+            """
+            INSERT INTO Playlists (PlaylistId, Title, Author, ThumbnailUrl, PlaylistUrl, LastRefreshedAt)
+            VALUES (@PlaylistId, @Title, @Author, @ThumbnailUrl, @PlaylistUrl, @LastRefreshedAt)
+            ON CONFLICT(PlaylistId) DO UPDATE SET
+                Title        = excluded.Title,
+                Author       = excluded.Author,
+                ThumbnailUrl = excluded.ThumbnailUrl,
+                PlaylistUrl  = excluded.PlaylistUrl,
+                LastRefreshedAt = excluded.LastRefreshedAt;
+            """, db, transaction))
         {
-            using (var cmd = new SqliteCommand(
-                """
-                INSERT INTO Playlists (PlaylistId, Title, Author, ThumbnailUrl, PlaylistUrl, LastRefreshedAt)
-                VALUES (@PlaylistId, @Title, @Author, @ThumbnailUrl, @PlaylistUrl, @LastRefreshedAt)
-                ON CONFLICT(PlaylistId) DO UPDATE SET
-                    Title        = excluded.Title,
-                    Author       = excluded.Author,
-                    ThumbnailUrl = excluded.ThumbnailUrl,
-                    PlaylistUrl  = excluded.PlaylistUrl,
-                    LastRefreshedAt = excluded.LastRefreshedAt;
-                """, db, transaction))
-            {
-                cmd.Parameters.AddWithValue("@PlaylistId", playlist.PlaylistId);
-                cmd.Parameters.AddWithValue("@Title", playlist.Title);
-                cmd.Parameters.AddWithValue("@Author", playlist.Author);
-                cmd.Parameters.AddWithValue("@ThumbnailUrl", playlist.ThumbnailUrl);
-                cmd.Parameters.AddWithValue("@PlaylistUrl", playlist.PlaylistUrl);
-                cmd.Parameters.AddWithValue("@LastRefreshedAt", DateTime.UtcNow.ToString("O"));
-                cmd.ExecuteNonQuery();
-            }
-
-            using (var deleteCmd = new SqliteCommand("DELETE FROM Videos WHERE PlaylistId = @PlaylistId;", db, transaction))
-            {
-                deleteCmd.Parameters.AddWithValue("@PlaylistId", playlist.PlaylistId);
-                deleteCmd.ExecuteNonQuery();
-            }
-
-            using var insertCmd = new SqliteCommand(
-                """
-                INSERT INTO Videos (PlaylistId, Position, Title, Author, VideoUrl, ThumbnailUrl)
-                VALUES (@PlaylistId, @Position, @Title, @Author, @VideoUrl, @ThumbnailUrl);
-                """, db, transaction);
-
-            var pPlaylistId = insertCmd.Parameters.Add("@PlaylistId", SqliteType.Text);
-            var pPosition = insertCmd.Parameters.Add("@Position", SqliteType.Integer);
-            var pTitle = insertCmd.Parameters.Add("@Title", SqliteType.Text);
-            var pAuthor = insertCmd.Parameters.Add("@Author", SqliteType.Text);
-            var pVideoUrl = insertCmd.Parameters.Add("@VideoUrl", SqliteType.Text);
-            var pThumb = insertCmd.Parameters.Add("@ThumbnailUrl", SqliteType.Text);
-
-            for (int i = 0; i < playlist.Videos.Count; i++)
-            {
-                var video = playlist.Videos[i];
-                pPlaylistId.Value = playlist.PlaylistId;
-                pPosition.Value = i;
-                pTitle.Value = video.Title;
-                pAuthor.Value = video.Author;
-                pVideoUrl.Value = video.VideoUrl;
-                pThumb.Value = video.ThumbnailUrl;
-                insertCmd.ExecuteNonQuery();
-            }
-
-            transaction.Commit();
+            cmd.Parameters.AddWithValue("@PlaylistId", playlist.PlaylistId);
+            cmd.Parameters.AddWithValue("@Title", playlist.Title);
+            cmd.Parameters.AddWithValue("@Author", playlist.Author);
+            cmd.Parameters.AddWithValue("@ThumbnailUrl", playlist.ThumbnailUrl);
+            cmd.Parameters.AddWithValue("@PlaylistUrl", playlist.PlaylistUrl);
+            cmd.Parameters.AddWithValue("@LastRefreshedAt", DateTime.UtcNow.ToString("O"));
+            cmd.ExecuteNonQuery();
         }
-        catch
+
+        using (var deleteCmd = new SqliteCommand("DELETE FROM Videos WHERE PlaylistId = @PlaylistId;", db, transaction))
         {
-            transaction.Rollback();
-            throw;
+            deleteCmd.Parameters.AddWithValue("@PlaylistId", playlist.PlaylistId);
+            deleteCmd.ExecuteNonQuery();
+        }
+
+        using var insertCmd = new SqliteCommand(
+            """
+            INSERT INTO Videos (PlaylistId, Position, Title, Author, VideoUrl, ThumbnailUrl)
+            VALUES (@PlaylistId, @Position, @Title, @Author, @VideoUrl, @ThumbnailUrl);
+            """, db, transaction);
+
+        var pPlaylistId = insertCmd.Parameters.Add("@PlaylistId", SqliteType.Text);
+        var pPosition = insertCmd.Parameters.Add("@Position", SqliteType.Integer);
+        var pTitle = insertCmd.Parameters.Add("@Title", SqliteType.Text);
+        var pAuthor = insertCmd.Parameters.Add("@Author", SqliteType.Text);
+        var pVideoUrl = insertCmd.Parameters.Add("@VideoUrl", SqliteType.Text);
+        var pThumb = insertCmd.Parameters.Add("@ThumbnailUrl", SqliteType.Text);
+
+        for (int i = 0; i < playlist.Videos.Count; i++)
+        {
+            var video = playlist.Videos[i];
+            pPlaylistId.Value = playlist.PlaylistId;
+            pPosition.Value = i;
+            pTitle.Value = video.Title;
+            pAuthor.Value = video.Author;
+            pVideoUrl.Value = video.VideoUrl;
+            pThumb.Value = video.ThumbnailUrl;
+            insertCmd.ExecuteNonQuery();
         }
     }
 
@@ -246,9 +262,12 @@ public class PlaylistDatabase
         using var fkCmd = new SqliteCommand("PRAGMA foreign_keys=ON;", db);
         fkCmd.ExecuteNonQuery();
 
-        using var cmd = new SqliteCommand("DELETE FROM Playlists WHERE PlaylistId = @PlaylistId;", db);
+        using var transaction = db.BeginTransaction();
+
+        using var cmd = new SqliteCommand("DELETE FROM Playlists WHERE PlaylistId = @PlaylistId;", db, transaction);
 
         cmd.Parameters.AddWithValue("@PlaylistId", playlistId);
         cmd.ExecuteNonQuery();
+        transaction.Commit();
     }
 }

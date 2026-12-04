@@ -182,11 +182,7 @@ public class PlaylistStorageService
 
             if (applied.Count > 0)
             {
-                await Task.Run(() =>
-                {
-                    foreach (var p in applied)
-                        _database.UpsertPlaylist(p);
-                }).ConfigureAwait(false);
+                await Task.Run(() => _database.UpsertPlaylists(applied)).ConfigureAwait(false);
             }
         }
         finally
