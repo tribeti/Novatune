@@ -16,24 +16,14 @@ using System.Threading.Tasks;
 using Windows.Media;
 using Windows.Media.Core;
 using Windows.Media.Playback;
-using Windows.Media.Streaming.Adaptive;
 using Windows.Storage.FileProperties;
 using Windows.Storage.Pickers;
 using WinRT.Interop;
-using YoutubeExplode;
-using YoutubeExplode.Videos.Streams;
 
 namespace Novatune.App.ViewModels;
 
 public partial class MediaViewModel : BaseViewModel
 {
-    private static readonly Windows.Web.Http.HttpClient _winHttpClient = CreateHttpClient();
-    private static Windows.Web.Http.HttpClient CreateHttpClient()
-    {
-        var client = new Windows.Web.Http.HttpClient();
-        client.DefaultRequestHeaders.TryAppendWithoutValidation("User-Agent", "Novatune/1.0");
-        return client;
-    }
     public MediaPlayer MediaPlayer { get; } = new();
     private readonly MediaPlaybackList _mediaPlaybackList = new();
     public ObservableCollection<MediaItem> Playlist { get; } = [];
@@ -44,7 +34,8 @@ public partial class MediaViewModel : BaseViewModel
     {
         Interval = TimeSpan.FromMilliseconds(500)
     };
-    private static readonly YoutubeClient _youtube = new();
+    private readonly StreamResolver _streamResolver;
+    private readonly Task _libraryInit;
 
     [ObservableProperty]
     public partial bool IsLive { get; set; } = false;
@@ -61,13 +52,21 @@ public partial class MediaViewModel : BaseViewModel
     private readonly DiscordRpcService _discordRpc;
     private readonly SettingsService _settingsService;
     private readonly LibraryService _libraryService;
+    private readonly DialogService _dialogService;
 
-    public MediaViewModel(DiscordRpcService discordRpc, SettingsService settingsService, LibraryService libraryService)
+    public MediaViewModel(
+        DiscordRpcService discordRpc,
+        SettingsService settingsService,
+        LibraryService libraryService,
+        StreamResolver streamResolver,
+        DialogService dialogService)
     {
         _discordRpc = discordRpc;
         _settingsService = settingsService;
         _libraryService = libraryService;
-        _ = _libraryService.InitializeAsync();
+        _streamResolver = streamResolver;
+        _dialogService = dialogService;
+        _libraryInit = _libraryService.InitializeAsync();
 
         // queue sync and filter
         Playlist.CollectionChanged += (_, e) =>
@@ -293,6 +292,9 @@ public partial class MediaViewModel : BaseViewModel
         if (files is null || files.Count == 0)
             return;
 
+        // favorites must be loaded before the IsFavorite check below
+        await _libraryInit;
+
         var tasks = files.Select(async file =>
         {
             StorageItemThumbnail? thumbnail = null;
@@ -494,29 +496,36 @@ public partial class MediaViewModel : BaseViewModel
             _discordRpc.ClearPresence();
     }
 
-    public void AddRadio(RadioItem station) => AddRadio(station, playNow: true);
+    public void AddRadio(RadioItem station) => _ = AddRadioAsync(station, playNow: true);
 
-    public void AddRadioToQueue(RadioItem station) => AddRadio(station, playNow: false);
+    public void AddRadioToQueue(RadioItem station) => _ = AddRadioAsync(station, playNow: false);
 
-    private void AddRadio(RadioItem station, bool playNow)
+    private async Task AddRadioAsync(RadioItem station, bool playNow)
     {
-        var binder = new MediaBinder { Token = $"{station.UrlResolved}" };
-        binder.Binding += Binder_Binding;
+        try
+        {
+            var binder = new MediaBinder { Token = $"{station.UrlResolved}" };
+            binder.Binding += Binder_Binding;
 
-        var source = MediaSource.CreateFromMediaBinder(binder);
-        source.CustomProperties["Kind"] = SourceKind.Radio.ToString();
+            var source = MediaSource.CreateFromMediaBinder(binder);
+            source.CustomProperties["Kind"] = SourceKind.Radio.ToString();
 
-        var playbackItem = new MediaPlaybackItem(source);
+            var playbackItem = new MediaPlaybackItem(source);
 
-        var props = playbackItem.GetDisplayProperties();
-        props.Type = MediaPlaybackType.Music;
-        props.MusicProperties.Title = station.Name;
-        props.MusicProperties.Artist = Strings.Get("Smtc_RadioArtist");
-        playbackItem.ApplyDisplayProperties(props);
+            var props = playbackItem.GetDisplayProperties();
+            props.Type = MediaPlaybackType.Music;
+            props.MusicProperties.Title = station.Name;
+            props.MusicProperties.Artist = Strings.Get("Smtc_RadioArtist");
+            playbackItem.ApplyDisplayProperties(props);
 
-        var track = MediaItem.FromRadio(station, playbackItem);
+            var track = MediaItem.FromRadio(station, playbackItem);
 
-        AddToPlaybackList(track, playNow);
+            await AddToPlaybackListAsync(track, playNow);
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"[Radio] Add failed: {ex.Message}");
+        }
     }
 
     public async void AddYoutube(YoutubeItem item) => await AddYoutube(item, playNow: true);
@@ -529,12 +538,11 @@ public partial class MediaViewModel : BaseViewModel
         try
         {
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
-            var manifest = await _youtube.Videos.Streams.GetManifestAsync(item.VideoUrl, cts.Token);
-            var streamInfo = manifest.GetAudioStreams().GetWithHighestBitrate();
+            var audioUrl = await _streamResolver.GetBestAudioUrlAsync(item.VideoUrl, cts.Token);
 
-            if (streamInfo is not null)
+            if (audioUrl is not null)
             {
-                var source = MediaSource.CreateFromUri(new Uri(streamInfo.Url));
+                var source = MediaSource.CreateFromUri(new Uri(audioUrl));
                 source.CustomProperties["Kind"] = SourceKind.Youtube.ToString();
 
                 var playbackItem = new MediaPlaybackItem(source);
@@ -547,7 +555,7 @@ public partial class MediaViewModel : BaseViewModel
 
                 var track = MediaItem.FromYoutube(item, playbackItem);
 
-                AddToPlaybackList(track, playNow);
+                await AddToPlaybackListAsync(track, playNow);
             }
         }
         catch (Exception e)
@@ -576,7 +584,7 @@ public partial class MediaViewModel : BaseViewModel
 
                 var playbackItem = CreatePlaybackItem(video.VideoUrl, video.Title, video.Author, SourceKind.Youtube);
                 var track = MediaItem.FromYoutube(video, playbackItem);
-                AddToPlaybackList(track, isFirst);
+                await AddToPlaybackListAsync(track, isFirst);
                 isFirst = false;
             }
 
@@ -603,25 +611,35 @@ public partial class MediaViewModel : BaseViewModel
         return playbackItem;
     }
 
-    public void AddTV(IptvChannel channel) => AddTV(channel, playNow: true);
+    public void AddTV(IptvChannel channel) => _ = AddTVAsync(channel, playNow: true);
 
-    public void AddTVToQueue(IptvChannel channel) => AddTV(channel, playNow: false);
+    public void AddTVToQueue(IptvChannel channel) => _ = AddTVAsync(channel, playNow: false);
 
-    private void AddTV(IptvChannel channel, bool playNow)
+    private async Task AddTVAsync(IptvChannel channel, bool playNow)
     {
-        var stream = channel.Streams.FirstOrDefault(s => s.IsWorking) ?? channel.Streams.FirstOrDefault();
-        if (stream is null || string.IsNullOrWhiteSpace(stream.Url))
-            return;
+        try
+        {
+            var stream = channel.Streams.FirstOrDefault(s => s.IsWorking) ?? channel.Streams.FirstOrDefault();
+            if (stream is null || string.IsNullOrWhiteSpace(stream.Url))
+                return;
 
-        var streamUrl = stream.Url;
+            var streamUrl = stream.Url;
 
-        var playbackItem = CreatePlaybackItem(streamUrl, channel.Name, Strings.Get("Smtc_TvArtist"), SourceKind.TV);
-        var track = MediaItem.FromTV(channel, streamUrl, playbackItem);
-        AddToPlaybackList(track, playNow);
+            var playbackItem = CreatePlaybackItem(streamUrl, channel.Name, Strings.Get("Smtc_TvArtist"), SourceKind.TV);
+            var track = MediaItem.FromTV(channel, streamUrl, playbackItem);
+            await AddToPlaybackListAsync(track, playNow);
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"[TV] Add failed: {ex.Message}");
+        }
     }
 
-    private void AddToPlaybackList(MediaItem track, bool playNow)
+    private async Task AddToPlaybackListAsync(MediaItem track, bool playNow)
     {
+        // favorites must be loaded before the IsFavorite check below
+        await _libraryInit;
+
         track.IsFavorite = _libraryService.IsFavorite(track.Kind, track.SourcePathOrUrl ?? string.Empty);
         Playlist.Add(track);
         _mediaPlaybackList.Items.Add(track.PlaybackItem);
@@ -637,65 +655,11 @@ public partial class MediaViewModel : BaseViewModel
     private async void Binder_Binding(MediaBinder sender, MediaBindingEventArgs args)
     {
         var deferral = args.GetDeferral();
-        var url = sender.Token;
         _dispatcherQueue.TryEnqueue(() => IsMediaLoading = true);
 
         try
         {
-            var host = new Uri(url).Host.ToLowerInvariant();
-            bool isYoutube = host.Contains("youtube.com") || host.Contains("youtu.be");
-            bool isHls = url.Contains(".m3u8", StringComparison.OrdinalIgnoreCase);
-
-            if (isYoutube)
-            {
-                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
-                var manifest = await _youtube.Videos.Streams.GetManifestAsync(url, cts.Token);
-                var streamInfo = manifest.GetAudioStreams().GetWithHighestBitrate();
-
-                if (streamInfo is not null)
-                {
-                    args.SetUri(new Uri(streamInfo.Url));
-                }
-            }
-            else if (isHls)
-            {
-                var amsTask = AdaptiveMediaSource.CreateFromUriAsync(new Uri(url), _winHttpClient).AsTask();
-                var amsResult = await Task.WhenAny(amsTask, Task.Delay(TimeSpan.FromSeconds(10))) == amsTask
-                    ? await amsTask
-                    : null;
-
-                if (amsResult?.Status == AdaptiveMediaSourceCreationStatus.Success)
-                {
-                    var ams = amsResult.MediaSource;
-                    if (ams.AudioOnlyPlayback)
-                    {
-                        args.SetUri(new Uri(url));
-                    }
-                    else
-                    {
-                        if (ams.AvailableBitrates.Count > 0)
-                            ams.InitialBitrate = ams.AvailableBitrates.Max();
-                        ams.DesiredLiveOffset = TimeSpan.FromSeconds(Math.Max(12, (ams.MinLiveOffset ?? TimeSpan.Zero).TotalSeconds));
-                        ams.DownloadFailed += Ams_DownloadFailed;
-                        ams.Diagnostics.DiagnosticAvailable += Ams_DiagnosticAvailable;
-                        args.SetAdaptiveMediaSource(ams);
-                    }
-                }
-                else
-                {
-                    args.SetUri(new Uri(url));
-                }
-            }
-            else
-            {
-                args.SetUri(new Uri(url));
-            }
-        }
-        catch (Exception ex)
-        {
-            Debug.WriteLine($"Binding failed: {ex.Message}");
-            if (Uri.TryCreate(url, UriKind.Absolute, out var fallbackUri))
-                args.SetUri(fallbackUri);
+            await _streamResolver.BindAsync(sender.Token, args);
         }
         finally
         {
@@ -703,12 +667,6 @@ public partial class MediaViewModel : BaseViewModel
             deferral.Complete();
         }
     }
-
-    private void Ams_DownloadFailed(AdaptiveMediaSource sender, AdaptiveMediaSourceDownloadFailedEventArgs args) =>
-        Debug.WriteLine($"[AMS] download failed: {args.ResourceType} {args.ResourceUri} HResult=0x{args.ExtendedError?.HResult:X8} bytes={args.Statistics?.ContentBytesReceivedCount}");
-
-    private void Ams_DiagnosticAvailable(AdaptiveMediaSourceDiagnostics sender, AdaptiveMediaSourceDiagnosticAvailableEventArgs args) =>
-        Debug.WriteLine($"[AMS] diagnostic: {args.DiagnosticType} {args.ResourceUri} HResult=0x{args.ExtendedError?.HResult:X8}");
 
     public void PlayTrack(MediaItem track)
     {
@@ -797,7 +755,7 @@ public partial class MediaViewModel : BaseViewModel
         });
     }
 
-    private static async Task ShowPlaybackFailureDialogAsync(MediaItem? failedTrack, MediaPlaybackItemError error)
+    private async Task ShowPlaybackFailureDialogAsync(MediaItem? failedTrack, MediaPlaybackItemError error)
     {
         try
         {
@@ -814,7 +772,7 @@ public partial class MediaViewModel : BaseViewModel
                 string.IsNullOrWhiteSpace(failedTrack?.SourcePathOrUrl) ? "-" : failedTrack.SourcePathOrUrl,
                 DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
 
-            await DialogService.ShowErrorAsync(message, Strings.Get("Dialog_PlaybackFailedTitle"));
+            await _dialogService.ShowErrorAsync(message, Strings.Get("Dialog_PlaybackFailedTitle"));
         }
         catch (Exception ex)
         {
@@ -841,14 +799,14 @@ public partial class MediaViewModel : BaseViewModel
         if (entry.Kind == SourceKind.Local)
         {
             var track = await CreateLocalTrackAsync(entry);
-            AddToPlaybackList(track, playNow: true);
+            await AddToPlaybackListAsync(track, playNow: true);
         }
         else
         {
             var playbackItem = CreatePlaybackItem(entry.SourcePathOrUrl, entry.Title, entry.Subtitle, entry.Kind);
             var track = MediaItem.FromLibraryEntry(entry, playbackItem);
             track.IsFavorite = _libraryService.IsFavorite(entry.Kind, entry.SourcePathOrUrl);
-            AddToPlaybackList(track, playNow: true);
+            await AddToPlaybackListAsync(track, playNow: true);
         }
     }
 

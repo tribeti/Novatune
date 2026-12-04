@@ -10,11 +10,13 @@ public sealed partial class SettingPage : Page
 {
     private readonly SettingsService _settingsService;
     private readonly MediaViewModel _mediaViewModel;
+    private readonly DialogService _dialogService;
 
     public SettingPage()
     {
         _settingsService = App.Current.Services.GetService<SettingsService>()!;
         _mediaViewModel = App.Current.Services.GetService<MediaViewModel>()!;
+        _dialogService = App.Current.Services.GetService<DialogService>()!;
         InitializeComponent();
         TraySwitch.IsOn = _settingsService.Settings.MinimizeOnClose;
         RPCSwitch.IsOn = _settingsService.Settings.EnableDiscordRpc;
@@ -76,7 +78,7 @@ public sealed partial class SettingPage : Page
         // restarting tears down the current playback session - ask before losing it
         if (_mediaViewModel.IsPlaying || _mediaViewModel.Playlist.Count > 0)
         {
-            var confirmed = await DialogService.ShowConfirmAsync(
+            var confirmed = await _dialogService.ShowConfirmAsync(
                 Strings.Get("Dialog_RestartTitle"),
                 Strings.Get("Dialog_RestartConfirm"),
                 Strings.Get("Dialog_Restart"),
@@ -94,7 +96,7 @@ public sealed partial class SettingPage : Page
         {
             _settingsService.Settings.Language = previousLanguage;
             RestoreLanguageSelection();
-            await DialogService.ShowErrorAsync(Strings.Get("Dialog_SaveFailed"));
+            await _dialogService.ShowErrorAsync(Strings.Get("Dialog_SaveFailed"));
             return;
         }
 

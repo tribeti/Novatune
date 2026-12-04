@@ -40,7 +40,7 @@
                 RelativePanel.Below="Title3"
                 VerticalScrollBarVisibility="Hidden"
                 VerticalScrollMode="Disabled">
-                <ItemsRepeater ItemsSource="{x:Bind OnlinePlaylistItems}">
+                <ItemsRepeater ItemsSource="{x:Bind PlaylistsVm.OnlinePlaylistItems}">
                     <ItemsRepeater.Layout>
                         <StackLayout Orientation="Horizontal" Spacing="12" />
                     </ItemsRepeater.Layout>

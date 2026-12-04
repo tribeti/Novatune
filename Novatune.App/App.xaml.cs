@@ -45,11 +45,20 @@ public partial class App : Application
         var services = new ServiceCollection();
         services.AddSingleton<MediaViewModel>();
         services.AddSingleton<LibraryViewModel>();
+        services.AddSingleton<PlaylistViewModel>();
         services.AddSingleton<SettingsService>();
         services.AddSingleton<PlaylistStorageService>();
         services.AddSingleton<LibraryService>();
         services.AddSingleton<DiscordRpcService>();
         services.AddSingleton<Visualizer.AudioCaptureService>();
+        services.AddSingleton<StreamResolver>();
+        services.AddSingleton<DialogService>();
+        services.AddSingleton<YoutubeService>();
+        services.AddSingleton<RadioService>();
+        services.AddSingleton<TVService>();
+        services.AddSingleton<SearchService>();
+        services.AddSingleton<LibraryDatabase>();
+        services.AddSingleton<PlaylistDatabase>();
         return services.BuildServiceProvider();
     }
 }

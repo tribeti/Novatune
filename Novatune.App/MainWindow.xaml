@@ -43,7 +43,6 @@
                     VerticalAlignment="Center"
                     AutomationProperties.AutomationId="SearchBox"
                     GotFocus="SearchBox_GotFocus"
-                    PlaceholderText="Search for online media"
                     QueryIcon="Find"
                     QuerySubmitted="SearchBox_QuerySubmitted"
                     TextChanged="SearchBox_TextChanged">
@@ -99,7 +98,6 @@
                     x:Name="HomePage"
                     x:Uid="NavHome"
                     AutomationProperties.AutomationId="HomePage"
-                    Content="Home"
                     Tag="Novatune.App.Views.HomePage">
                     <NavigationViewItem.Icon>
                         <SymbolIcon Symbol="Home" />
@@ -109,7 +107,6 @@
                     x:Name="TVPage"
                     x:Uid="NavTV"
                     AutomationProperties.AutomationId="TVPage"
-                    Content="TV"
                     Tag="Novatune.App.Views.TVPage">
                     <NavigationViewItem.Icon>
                         <FontIcon Glyph="&#xE7F4;" />
@@ -119,7 +116,6 @@
                     x:Name="LibraryPage"
                     x:Uid="NavLibrary"
                     AutomationProperties.AutomationId="LibraryPage"
-                    Content="Library"
                     Tag="Novatune.App.Views.LibraryPage">
                     <NavigationViewItem.Icon>
                         <SymbolIcon Symbol="Library" />
@@ -178,8 +174,7 @@
                             Click="Play_Btn_Click"
                             LabelPosition="Collapsed"
                             RelativePanel.AlignHorizontalCenterWithPanel="True"
-                            RelativePanel.Below="Media_Timeline"
-                            ToolTipService.ToolTip="Play/Pause">
+                            RelativePanel.Below="Media_Timeline">
                             <AppBarButton.Icon>
                                 <FontIcon Foreground="{ThemeResource AccentFillColorDefaultBrush}" Glyph="{x:Bind ViewModel.PlayGlyph, Mode=OneWay}" />
                             </AppBarButton.Icon>
@@ -196,8 +191,7 @@
                             Click="Previous_Btn_Click"
                             LabelPosition="Collapsed"
                             RelativePanel.Below="Media_Timeline"
-                            RelativePanel.LeftOf="Play_Btn"
-                            ToolTipService.ToolTip="Previous">
+                            RelativePanel.LeftOf="Play_Btn">
                             <FontIcon Glyph="&#xF8AC;" />
                         </AppBarButton>
 
@@ -208,8 +202,7 @@
                             Click="Shuffle_Btn_Click"
                             LabelPosition="Collapsed"
                             RelativePanel.Below="Media_Timeline"
-                            RelativePanel.LeftOf="Previous_Btn"
-                            ToolTipService.ToolTip="Shuffle">
+                            RelativePanel.LeftOf="Previous_Btn">
                             <FontIcon FontWeight="{x:Bind ViewModel.ShuffleFontWeight, Mode=OneWay}" Glyph="&#xE8B1;" />
                         </AppBarButton>
 
@@ -220,8 +213,7 @@
                             Click="Next_Btn_Click"
                             LabelPosition="Collapsed"
                             RelativePanel.Below="Media_Timeline"
-                            RelativePanel.RightOf="Play_Btn"
-                            ToolTipService.ToolTip="Next">
+                            RelativePanel.RightOf="Play_Btn">
                             <FontIcon Glyph="&#xF8AD;" />
                         </AppBarButton>
 
@@ -232,8 +224,7 @@
                             Click="Repeat_Btn_Click"
                             LabelPosition="Collapsed"
                             RelativePanel.Below="Media_Timeline"
-                            RelativePanel.RightOf="Next_Btn"
-                            ToolTipService.ToolTip="Repeat">
+                            RelativePanel.RightOf="Next_Btn">
                             <FontIcon FontWeight="{x:Bind ViewModel.RepeatFontWeight, Mode=OneWay}" Glyph="&#xE8EE;" />
                         </AppBarButton>
                     </RelativePanel>
@@ -250,8 +241,7 @@
                             Click="Play_Btn_Click"
                             LabelPosition="Collapsed"
                             RelativePanel.AlignHorizontalCenterWithPanel="True"
-                            RelativePanel.AlignVerticalCenterWithPanel="True"
-                            ToolTipService.ToolTip="Play/Pause">
+                            RelativePanel.AlignVerticalCenterWithPanel="True">
                             <FontIcon Foreground="{ThemeResource AccentFillColorDefaultBrush}" Glyph="{x:Bind ViewModel.PlayGlyph, Mode=OneWay}" />
 
                             <AppBarButton.KeyboardAccelerators>
@@ -266,8 +256,7 @@
                             Click="Previous_Btn_Click"
                             LabelPosition="Collapsed"
                             RelativePanel.AlignVerticalCenterWithPanel="True"
-                            RelativePanel.LeftOf="Radio_Play_Btn"
-                            ToolTipService.ToolTip="Previous">
+                            RelativePanel.LeftOf="Radio_Play_Btn">
                             <FontIcon Glyph="&#xF8AC;" />
                         </AppBarButton>
 
@@ -278,8 +267,7 @@
                             Click="Next_Btn_Click"
                             LabelPosition="Collapsed"
                             RelativePanel.AlignVerticalCenterWithPanel="True"
-                            RelativePanel.RightOf="Radio_Play_Btn"
-                            ToolTipService.ToolTip="Next">
+                            RelativePanel.RightOf="Radio_Play_Btn">
                             <FontIcon Glyph="&#xF8AD;" />
                         </AppBarButton>
                     </RelativePanel>
@@ -317,8 +305,7 @@
                     Click="Queue_Btn_Click"
                     RelativePanel.Below="Volume_Slider"
                     RelativePanel.LeftOf="MediaSetting_Btn"
-                    Style="{StaticResource IconOnlyButtonStyle}"
-                    ToolTipService.ToolTip="Queue">
+                    Style="{StaticResource IconOnlyButtonStyle}">
                     <FontIcon Glyph="&#xE93C;" />
                 </Button>
 
@@ -328,8 +315,7 @@
                     AutomationProperties.AutomationId="MediaSetting_Btn"
                     RelativePanel.AlignRightWithPanel="True"
                     RelativePanel.Below="Volume_Slider"
-                    Style="{StaticResource IconOnlyButtonStyle}"
-                    ToolTipService.ToolTip="Settings">
+                    Style="{StaticResource IconOnlyButtonStyle}">
                     <Button.Content>
                         <FontIcon Glyph="&#xF4C3;" />
                     </Button.Content>
@@ -346,7 +332,6 @@
                                     x:Uid="OutputBox"
                                     Grid.Row="0"
                                     AutomationProperties.AutomationId="Output_Box"
-                                    Header="Audio Output Selection"
                                     Loaded="Output_Box_Loaded"
                                     SelectionChanged="Output_Box_SelectionChanged" />
 
@@ -356,7 +341,6 @@
                                     Grid.Row="1"
                                     Margin="0,12,0,0"
                                     AutomationProperties.AutomationId="PlaybackSpeedSlider"
-                                    Header="Playback Speed"
                                     Maximum="2.0"
                                     Minimum="0.25"
                                     StepFrequency="0.25"

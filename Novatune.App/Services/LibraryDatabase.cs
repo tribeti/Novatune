@@ -14,7 +14,7 @@ namespace Novatune.App.Services;
 ///   Favorites   — one row per favourited media (unique by Kind + SourcePathOrUrl)
 ///   PlayHistory — most recent plays, capped at HistoryCap rows
 /// </summary>
-public static class LibraryDatabase
+public class LibraryDatabase
 {
     /// <summary>Maximum number of play-history rows kept.</summary>
     public const int HistoryCap = 50;
@@ -29,16 +29,23 @@ public static class LibraryDatabase
         return Path.Combine(appFolder, "novatune.db");
     }
 
-    private static SqliteConnection CreateConnection() => new($"Filename={_dbPath}");
+    private SqliteConnection CreateConnection()
+    {
+        var db = new SqliteConnection($"Filename={_dbPath}");
+        db.Open();
+        // writers can collide (history writes vs playlist refresh); wait instead of throwing SQLITE_BUSY
+        using var busyCmd = new SqliteCommand("PRAGMA busy_timeout=3000;", db);
+        busyCmd.ExecuteNonQuery();
+        return db;
+    }
 
     /// <summary>
     /// Creates the library tables if they don't already exist.
     /// Idempotent; safe to call on every app start alongside PlaylistDatabase.InitializeDatabase.
     /// </summary>
-    public static void InitializeDatabase()
+    public void InitializeDatabase()
     {
         using var db = CreateConnection();
-        db.Open();
 
         using (var fkCmd = new SqliteCommand("PRAGMA foreign_keys=ON;", db))
             fkCmd.ExecuteNonQuery();
@@ -87,12 +94,11 @@ public static class LibraryDatabase
 
     #region Favorites
 
-    public static List<LibraryEntry> GetFavorites()
+    public List<LibraryEntry> GetFavorites()
     {
         var result = new List<LibraryEntry>();
 
         using var db = CreateConnection();
-        db.Open();
 
         using var cmd = new SqliteCommand(
             """
@@ -108,12 +114,11 @@ public static class LibraryDatabase
         return result;
     }
 
-    public static bool AddFavorite(LibraryEntry entry)
+    public bool AddFavorite(LibraryEntry entry)
     {
         ArgumentNullException.ThrowIfNull(entry);
 
         using var db = CreateConnection();
-        db.Open();
 
         using var cmd = new SqliteCommand(
             """
@@ -126,10 +131,9 @@ public static class LibraryDatabase
         return cmd.ExecuteNonQuery() > 0;
     }
 
-    public static bool RemoveFavorite(SourceKind kind, string sourcePathOrUrl)
+    public bool RemoveFavorite(SourceKind kind, string sourcePathOrUrl)
     {
         using var db = CreateConnection();
-        db.Open();
 
         using var cmd = new SqliteCommand("DELETE FROM Favorites WHERE Kind = @Kind AND SourcePathOrUrl = @SourcePathOrUrl;", db);
 
@@ -146,12 +150,11 @@ public static class LibraryDatabase
     /// Records a play. Keeps at most one row per media: a replay removes the old
     /// row and re-inserts at the top with a fresh PlayedAt, then trims to HistoryCap.
     /// </summary>
-    public static void AddHistory(LibraryEntry entry)
+    public void AddHistory(LibraryEntry entry)
     {
         ArgumentNullException.ThrowIfNull(entry);
 
         using var db = CreateConnection();
-        db.Open();
 
         using (var cmd = new SqliteCommand(
             """
@@ -177,10 +180,9 @@ public static class LibraryDatabase
     }
 
     /// <summary>Deletes the play-history rows for one media.</summary>
-    public static void RemoveHistory(SourceKind kind, string sourcePathOrUrl)
+    public void RemoveHistory(SourceKind kind, string sourcePathOrUrl)
     {
         using var db = CreateConnection();
-        db.Open();
 
         using var cmd = new SqliteCommand(
             "DELETE FROM PlayHistory WHERE Kind = @Kind AND SourcePathOrUrl = @SourcePathOrUrl;", db);
@@ -190,21 +192,19 @@ public static class LibraryDatabase
     }
 
     /// <summary>Deletes every play-history row.</summary>
-    public static void ClearHistory()
+    public void ClearHistory()
     {
         using var db = CreateConnection();
-        db.Open();
 
         using var cmd = new SqliteCommand("DELETE FROM PlayHistory;", db);
         cmd.ExecuteNonQuery();
     }
 
-    public static List<LibraryEntry> GetHistory(int limit = HistoryCap)
+    public List<LibraryEntry> GetHistory(int limit = HistoryCap)
     {
         var result = new List<LibraryEntry>();
 
         using var db = CreateConnection();
-        db.Open();
 
         using var cmd = new SqliteCommand(
             """

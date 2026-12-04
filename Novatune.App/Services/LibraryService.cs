@@ -15,13 +15,31 @@ namespace Novatune.App.Services;
 public class LibraryService
 {
     private readonly SemaphoreSlim _semaphore = new(1, 1);
+    private readonly LibraryDatabase _database;
     private List<LibraryEntry> _favorites = [];
     private HashSet<string> _favoriteKeys = new(StringComparer.Ordinal);
     private bool _isLoaded;
+    private Task _initializationTask = Task.CompletedTask;
+
+    public LibraryService(LibraryDatabase database) => _database = database;
 
     public IReadOnlyList<LibraryEntry> Favorites => _favorites;
 
-    public async Task InitializeAsync()
+    /// <summary>
+    /// Completes when the favorite set is loaded. Await this before trusting
+    /// IsFavorite — it returns false for everything while loading.
+    /// </summary>
+    public Task InitializationTask => _initializationTask;
+
+    public Task InitializeAsync()
+    {
+        if (_isLoaded)
+            return Task.CompletedTask;
+        // callers are all on the UI thread, so no ??= race is possible
+        return _initializationTask = LoadCoreAsync();
+    }
+
+    private async Task LoadCoreAsync()
     {
         await _semaphore.WaitAsync().ConfigureAwait(false);
         try
@@ -33,8 +51,8 @@ public class LibraryService
             {
                 _favorites = await Task.Run(() =>
                 {
-                    LibraryDatabase.InitializeDatabase();
-                    return LibraryDatabase.GetFavorites();
+                    _database.InitializeDatabase();
+                    return _database.GetFavorites();
                 }).ConfigureAwait(false);
                 _favoriteKeys = _favorites.Select(f => f.Key).ToHashSet(StringComparer.Ordinal);
                 _isLoaded = true;
@@ -64,7 +82,7 @@ public class LibraryService
         await _semaphore.WaitAsync().ConfigureAwait(false);
         try
         {
-            bool added = await Task.Run(() => LibraryDatabase.AddFavorite(entry)).ConfigureAwait(false);
+            bool added = await Task.Run(() => _database.AddFavorite(entry)).ConfigureAwait(false);
             if (added)
             {
                 _favorites.Add(entry);
@@ -88,7 +106,7 @@ public class LibraryService
         await _semaphore.WaitAsync().ConfigureAwait(false);
         try
         {
-            bool removed = await Task.Run(() => LibraryDatabase.RemoveFavorite(kind, sourcePathOrUrl)).ConfigureAwait(false);
+            bool removed = await Task.Run(() => _database.RemoveFavorite(kind, sourcePathOrUrl)).ConfigureAwait(false);
             if (removed)
             {
                 var key = new LibraryEntry { Kind = kind, SourcePathOrUrl = sourcePathOrUrl }.Key;
@@ -121,7 +139,7 @@ public class LibraryService
             await _semaphore.WaitAsync().ConfigureAwait(false);
             try
             {
-                LibraryDatabase.AddHistory(entry);
+                _database.AddHistory(entry);
             }
             catch (Exception ex)
             {
@@ -139,7 +157,7 @@ public class LibraryService
         await _semaphore.WaitAsync().ConfigureAwait(false);
         try
         {
-            await Task.Run(() => LibraryDatabase.RemoveHistory(kind, sourcePathOrUrl)).ConfigureAwait(false);
+            await Task.Run(() => _database.RemoveHistory(kind, sourcePathOrUrl)).ConfigureAwait(false);
             return true;
         }
         catch (Exception ex)
@@ -158,7 +176,7 @@ public class LibraryService
         await _semaphore.WaitAsync().ConfigureAwait(false);
         try
         {
-            await Task.Run(LibraryDatabase.ClearHistory).ConfigureAwait(false);
+            await Task.Run(_database.ClearHistory).ConfigureAwait(false);
             return true;
         }
         catch (Exception ex)
@@ -177,7 +195,7 @@ public class LibraryService
         await _semaphore.WaitAsync().ConfigureAwait(false);
         try
         {
-            return await Task.Run(() => LibraryDatabase.GetHistory(limit)).ConfigureAwait(false);
+            return await Task.Run(() => _database.GetHistory(limit)).ConfigureAwait(false);
         }
         finally
         {

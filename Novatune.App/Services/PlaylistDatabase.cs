@@ -14,7 +14,7 @@ namespace Novatune.App.Services;
 ///   Playlists  — one row per playlist (PlaylistId PK)
 ///   Videos     — one row per video, ordered by Position, FK → PlaylistId
 /// </summary>
-public static class PlaylistDatabase
+public class PlaylistDatabase
 {
     private static readonly string _dbPath = BuildDbPath();
 
@@ -26,16 +26,23 @@ public static class PlaylistDatabase
         return Path.Combine(appFolder, "novatune.db");
     }
 
-    private static SqliteConnection CreateConnection() => new($"Filename={_dbPath}");
+    private SqliteConnection CreateConnection()
+    {
+        var db = new SqliteConnection($"Filename={_dbPath}");
+        db.Open();
+        // writers can collide (history writes vs playlist refresh); wait instead of throwing SQLITE_BUSY
+        using var busyCmd = new SqliteCommand("PRAGMA busy_timeout=3000;", db);
+        busyCmd.ExecuteNonQuery();
+        return db;
+    }
 
     /// <summary>
     /// Creates the database file and tables if they don't already exist.
     /// Should be called once at app startup.
     /// </summary>
-    public static void InitializeDatabase()
+    public void InitializeDatabase()
     {
         using var db = CreateConnection();
-        db.Open();
 
         // Enable WAL mode for better concurrent read/write performance
         using (var walCmd = new SqliteCommand("PRAGMA journal_mode=WAL;", db))
@@ -90,13 +97,12 @@ public static class PlaylistDatabase
     /// <summary>
     /// Returns all playlists with their associated videos, ordered by Position.
     /// </summary>
-    public static List<YoutubePlaylist> GetAllPlaylists()
+    public List<YoutubePlaylist> GetAllPlaylists()
     {
         var playlists = new Dictionary<string, YoutubePlaylist>(StringComparer.Ordinal);
         var order = new List<string>();
 
         using var db = CreateConnection();
-        db.Open();
 
         const string sql =
             """
@@ -154,12 +160,11 @@ public static class PlaylistDatabase
     /// <summary>
     /// Inserts or replaces a playlist and all of its videos atomically.
     /// </summary>
-    public static void UpsertPlaylist(YoutubePlaylist playlist)
+    public void UpsertPlaylist(YoutubePlaylist playlist)
     {
         ArgumentNullException.ThrowIfNull(playlist);
 
         using var db = CreateConnection();
-        db.Open();
 
         using var fkCmd = new SqliteCommand("PRAGMA foreign_keys=ON;", db);
         fkCmd.ExecuteNonQuery();
@@ -232,12 +237,11 @@ public static class PlaylistDatabase
     /// <summary>
     /// Deletes a playlist and all its videos (CASCADE).
     /// </summary>
-    public static void DeletePlaylist(string playlistId)
+    public void DeletePlaylist(string playlistId)
     {
         ArgumentNullException.ThrowIfNull(playlistId);
 
         using var db = CreateConnection();
-        db.Open();
 
         using var fkCmd = new SqliteCommand("PRAGMA foreign_keys=ON;", db);
         fkCmd.ExecuteNonQuery();

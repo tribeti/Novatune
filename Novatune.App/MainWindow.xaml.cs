@@ -24,6 +24,7 @@ namespace Novatune.App;
 public sealed partial class MainWindow : Window
 {
     public MediaViewModel ViewModel { get; }
+    private readonly SearchService _searchService = App.Current.Services.GetService<SearchService>()!;
 
     public MainWindow()
     {
@@ -285,7 +286,7 @@ public sealed partial class MainWindow : Window
             if (!ReferenceEquals(_searchCts, cts))
                 return;
 
-            var results = await SearchService.SearchAllAsync(sender.Text, token);
+            var results = await _searchService.SearchAllAsync(sender.Text, token);
             if (!ReferenceEquals(_searchCts, cts))
                 return;
 

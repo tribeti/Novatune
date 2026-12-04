@@ -4,6 +4,7 @@ namespace Novatune.App.Services;
 
 /// <summary>
 /// Central access to localized string resources (Strings/&lt;lang&gt;/Resources.resw).
+/// Stays static on purpose: a stateless resource accessor, like a localizer.
 /// </summary>
 public static class Strings
 {
