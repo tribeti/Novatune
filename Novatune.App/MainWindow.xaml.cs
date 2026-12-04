@@ -12,6 +12,7 @@ using Novatune.App.ViewModels;
 using Novatune.App.Views;
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -372,32 +373,39 @@ public sealed partial class MainWindow : Window
 
     private async void Output_Box_Loaded(object _, RoutedEventArgs e)
     {
-        var devices = await DeviceInformation.FindAllAsync(MediaDevice.GetAudioRenderSelector());
-        var defaultId = MediaDevice.GetDefaultAudioRenderId(AudioDeviceRole.Default);
-        _defaultRenderId = defaultId;
-        ComboBoxItem? defaultItem = null;
-
-        if (Output_Box.Items.Count <= 0)
+        try
         {
-            foreach (var device in devices)
-            {
-                var item = new ComboBoxItem
-                {
-                    Content = device.Name,
-                    Tag = device
-                };
-                Output_Box.Items.Add(item);
+            var devices = await DeviceInformation.FindAllAsync(MediaDevice.GetAudioRenderSelector());
+            var defaultId = MediaDevice.GetDefaultAudioRenderId(AudioDeviceRole.Default);
+            _defaultRenderId = defaultId;
+            ComboBoxItem? defaultItem = null;
 
-                if (defaultItem is null &&
-                    string.Equals(device.Id, defaultId, StringComparison.OrdinalIgnoreCase))
+            if (Output_Box.Items.Count <= 0)
+            {
+                foreach (var device in devices)
                 {
-                    defaultItem = item;
+                    var item = new ComboBoxItem
+                    {
+                        Content = device.Name,
+                        Tag = device
+                    };
+                    Output_Box.Items.Add(item);
+
+                    if (defaultItem is null &&
+                        string.Equals(device.Id, defaultId, StringComparison.OrdinalIgnoreCase))
+                    {
+                        defaultItem = item;
+                    }
                 }
             }
-        }
 
-        if (defaultItem is not null)
-            Output_Box.SelectedItem = defaultItem;
+            if (defaultItem is not null)
+                Output_Box.SelectedItem = defaultItem;
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"Audio output enumeration failed: {ex.Message}");
+        }
     }
 
     private void Output_Box_SelectionChanged(object _, SelectionChangedEventArgs e)

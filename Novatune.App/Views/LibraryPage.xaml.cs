@@ -105,7 +105,17 @@ public sealed partial class LibraryPage : Page
     private async void RemovePlaylist_Click(object sender, RoutedEventArgs e)
     {
         if (sender is MenuFlyoutItem item && item.Tag is YoutubePlaylist playlist)
-            await PlaylistsVm.RemoveAsync(playlist);
+        {
+            try
+            {
+                await PlaylistsVm.RemoveAsync(playlist);
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"Remove playlist failed: {ex.Message}");
+                await _dialogService.ShowErrorAsync(Strings.Format("Dialog_RemovePlaylistFailed", ex.Message));
+            }
+        }
     }
 
     private async void RefreshPlaylist_Click(object sender, RoutedEventArgs e)

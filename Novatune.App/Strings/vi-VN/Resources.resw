@@ -389,6 +389,9 @@ Vui lòng kèm các thông tin trên khi báo lỗi.</value>
   <data name="Dialog_FailedToRefreshPlaylist" xml:space="preserve">
     <value>Không thể làm mới danh sách phát. Vui lòng thử lại sau.</value>
   </data>
+  <data name="Dialog_RemovePlaylistFailed" xml:space="preserve">
+    <value>Không thể xóa danh sách phát: {0}</value>
+  </data>
   <data name="Dialog_RefreshFailed" xml:space="preserve">
     <value>Làm mới thất bại: {0}</value>
   </data>
