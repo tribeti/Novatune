@@ -676,7 +676,6 @@ public partial class MediaViewModel : BaseViewModel
                         if (ams.AvailableBitrates.Count > 0)
                             ams.InitialBitrate = ams.AvailableBitrates.Max();
                         ams.DesiredLiveOffset = TimeSpan.FromSeconds(Math.Max(12, (ams.MinLiveOffset ?? TimeSpan.Zero).TotalSeconds));
-                        ams.AdvancedSettings.AllSegmentsIndependent = true;
                         ams.DownloadFailed += Ams_DownloadFailed;
                         ams.Diagnostics.DiagnosticAvailable += Ams_DiagnosticAvailable;
                         args.SetAdaptiveMediaSource(ams);

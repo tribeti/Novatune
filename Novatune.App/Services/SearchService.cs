@@ -35,7 +35,7 @@ public static class SearchService
     {
         Kind = SourceKind.Radio,
         Title = station.Name,
-        Subtitle = string.IsNullOrWhiteSpace(station.Tags) ? "Radio Station" : station.Tags,
+        Subtitle = string.IsNullOrWhiteSpace(station.Tags) ? Strings.Get("Media_RadioStation") : station.Tags,
         SourceItem = station
     };
 
@@ -57,7 +57,7 @@ public static class SearchService
         {
             Kind = SourceKind.TV,
             Title = channel.Name,
-            Subtitle = string.IsNullOrWhiteSpace(subtitle) ? "TV Channel" : subtitle,
+            Subtitle = string.IsNullOrWhiteSpace(subtitle) ? Strings.Get("Media_TVChannel") : subtitle,
             SourceItem = channel
         };
     }

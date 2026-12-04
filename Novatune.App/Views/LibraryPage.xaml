@@ -26,6 +26,7 @@
                 Text="Online Playlist" />
             <Button
                 x:Uid="AddPlaylistButton"
+                AutomationProperties.AutomationId="AddPlaylistButton"
                 Margin="0,0,0,4"
                 Click="AddPlaylist_Click"
                 Content="Add playlist"
@@ -52,6 +53,7 @@
                                 Click="PlaylistItem_Click"
                                 DataContext="{x:Bind}"
                                 ToolTipService.ToolTip="{x:Bind Title}"
+                                AutomationProperties.AutomationId="PlaylistEntryButton"
                                 AutomationProperties.Name="{x:Bind Title}">
                                 <Button.ContextFlyout>
                                     <MenuFlyout>
@@ -218,6 +220,7 @@
                 Style="{StaticResource TitleTextBlockStyle}" />
             <Button
                 x:Uid="ClearRecentButton"
+                AutomationProperties.AutomationId="ClearRecentButton"
                 Margin="0,20,0,0"
                 Click="ClearRecent_Click"
                 Content="Clear all"

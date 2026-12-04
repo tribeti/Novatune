@@ -405,22 +405,7 @@ public sealed partial class MainWindow : Window
         {
             var captureService = App.Current.Services.GetService<Visualizer.AudioCaptureService>();
             var isDefault = string.Equals(device.Id, _defaultRenderId, StringComparison.OrdinalIgnoreCase);
-            if (isDefault)
-            {
-                captureService?.SetDevice(null);
-            }
-            else
-            {
-                var endpointId = captureService?.ResolveEndpointId(device.Id);
-                if (captureService is not null && endpointId is null)
-                {
-                    Output_Box.SelectionChanged -= Output_Box_SelectionChanged;
-                    Output_Box.SelectedItem = e.RemovedItems.FirstOrDefault();
-                    Output_Box.SelectionChanged += Output_Box_SelectionChanged;
-                    return;
-                }
-                captureService?.SetDevice(endpointId);
-            }
+            captureService?.SetDevice(isDefault ? null : captureService.ResolveEndpointId(device.Id));
             ViewModel.MediaPlayer.AudioDevice = device;
         }
     }
