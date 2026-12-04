@@ -11,6 +11,7 @@ namespace Novatune.App.Services;
 public class PlaylistStorageService
 {
     private const int RefreshConcurrency = 2;
+    private static readonly TimeSpan RefreshInterval = TimeSpan.FromHours(24);
     private readonly SemaphoreSlim _semaphore = new(1, 1);
     private List<YoutubePlaylist> _playlists = [];
     private bool _isLoaded;
@@ -33,6 +34,7 @@ public class PlaylistStorageService
             _refreshStarted = true;
 
             var snapshot = _playlists
+                .Where(p => p.LastRefreshedAt is null || DateTime.UtcNow - p.LastRefreshedAt.Value > RefreshInterval)
                 .Select(p => new PlaylistRefreshTarget(p.PlaylistId, p.PlaylistUrl))
                 .Where(p => !string.IsNullOrWhiteSpace(p.PlaylistUrl))
                 .ToList();
@@ -55,7 +57,11 @@ public class PlaylistStorageService
 
             try
             {
-                _playlists = await Task.Run(PlaylistDatabase.GetAllPlaylists).ConfigureAwait(false);
+                _playlists = await Task.Run(() =>
+                {
+                    PlaylistDatabase.InitializeDatabase();
+                    return PlaylistDatabase.GetAllPlaylists();
+                }).ConfigureAwait(false);
                 _isLoaded = true;
             }
             catch (Exception ex)
@@ -70,11 +76,11 @@ public class PlaylistStorageService
         }
     }
 
-    public Task SaveAsync() => Task.CompletedTask;
-
     public async Task AddAsync(YoutubePlaylist playlist)
     {
+        await LoadAsync().ConfigureAwait(false);
         await _semaphore.WaitAsync().ConfigureAwait(false);
+
         try
         {
             await Task.Run(() => PlaylistDatabase.UpsertPlaylist(playlist)).ConfigureAwait(false);
@@ -97,7 +103,9 @@ public class PlaylistStorageService
 
     public async Task RemoveAsync(string playlistId)
     {
+        await LoadAsync().ConfigureAwait(false);
         await _semaphore.WaitAsync().ConfigureAwait(false);
+
         try
         {
             await Task.Run(() => PlaylistDatabase.DeletePlaylist(playlistId)).ConfigureAwait(false);
