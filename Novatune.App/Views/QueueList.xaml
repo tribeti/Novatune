@@ -19,12 +19,6 @@
         SelectionChanged="Queue_SelectionChanged"
         SelectionMode="Single">
 
-        <ListView.ItemContainerTransitions>
-            <TransitionCollection>
-                <EntranceThemeTransition />
-            </TransitionCollection>
-        </ListView.ItemContainerTransitions>
-
         <ListView.ItemTemplate>
             <DataTemplate x:DataType="models:MediaItem">
                 <Grid Margin="0,8">
