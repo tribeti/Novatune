@@ -22,18 +22,17 @@ namespace Novatune.App.ViewModels;
 
 public partial class MediaViewModel : ObservableObject
 {
-    public MediaPlayer MediaPlayer { get; } = new();
-    private readonly MediaPlaybackList _mediaPlaybackList = new();
+    private readonly PlaybackController _controller;
+    private readonly DiscordPresenceSubscriber _discordPresence;
     public ObservableCollection<MediaItem> Playlist { get; } = [];
     public ObservableCollection<MediaItem> TvQueue { get; } = [];
     public ObservableCollection<MediaItem> HomeQueue { get; } = [];
     private readonly DispatcherQueue _dispatcherQueue = DispatcherQueue.GetForCurrentThread();
-    private readonly DispatcherTimer _positionTimer = new()
-    {
-        Interval = TimeSpan.FromMilliseconds(500)
-    };
     private readonly StreamResolver _streamResolver;
     private readonly Task _libraryInit;
+
+    // pass-through to the engine (TVPage video surface + MainWindow device/rate) — un-leaking it is #6's job
+    public MediaPlayer MediaPlayer => _controller.Player;
 
     [ObservableProperty]
     public partial bool IsLive { get; set; } = false;
@@ -43,12 +42,9 @@ public partial class MediaViewModel : ObservableObject
     public void SetWindowVisible(bool visible)
     {
         _windowVisible = visible;
-        if (visible && IsPlaying)
-            _positionTimer.Start();
+        _controller.SetWindowVisible(visible);
     }
 
-    private readonly DiscordRpcService _discordRpc;
-    private readonly SettingsService _settingsService;
     private readonly LibraryService _libraryService;
     private readonly DialogService _dialogService;
 
@@ -59,12 +55,13 @@ public partial class MediaViewModel : ObservableObject
         StreamResolver streamResolver,
         DialogService dialogService)
     {
-        _discordRpc = discordRpc;
-        _settingsService = settingsService;
         _libraryService = libraryService;
         _streamResolver = streamResolver;
         _dialogService = dialogService;
         _libraryInit = _libraryService.InitializeAsync();
+
+        _controller = new PlaybackController(Playlist);
+        _discordPresence = new DiscordPresenceSubscriber(this, discordRpc, settingsService);
 
         // queue sync and filter
         Playlist.CollectionChanged += (_, e) =>
@@ -91,41 +88,26 @@ public partial class MediaViewModel : ObservableObject
                     break;
             }
         };
-        MediaPlayer.PlaybackSession.PlaybackStateChanged += (s, _) =>
+
+        _controller.StateChanged += (playing, positionSeconds) =>
         {
-            var playing = s.PlaybackState == MediaPlaybackState.Playing;
-
-            _dispatcherQueue.TryEnqueue(() =>
-            {
-                if (playing == IsPlaying)
-                    return;
-
-                IsPlaying = playing;
-                if (IsPlaying && _windowVisible)
-                    _positionTimer.Start();
-                else
-                    _positionTimer.Stop();
-
-                UpdateDiscordPresence();
-            });
+            IsPlaying = playing;
+            RaisePlaybackChanged(positionSeconds);
         };
 
-        _positionTimer.Tick += (_, _) =>
+        _controller.PositionTicked += (positionSeconds, durationSeconds) =>
         {
-            var session = MediaPlayer.PlaybackSession;
             if (CurrentTrack is not null && !IsLive)
             {
-                var naturalDuration = session.NaturalDuration;
-                CurrentTrack.SavedPosition = naturalDuration > TimeSpan.Zero && naturalDuration - session.Position < TimeSpan.FromSeconds(20)
+                var naturalDuration = TimeSpan.FromSeconds(durationSeconds);
+                var position = TimeSpan.FromSeconds(positionSeconds);
+                CurrentTrack.SavedPosition = naturalDuration > TimeSpan.Zero && naturalDuration - position < TimeSpan.FromSeconds(20)
                     ? TimeSpan.Zero
-                    : session.Position;
+                    : position;
             }
 
             if (!_windowVisible)
                 return;
-
-            var durationSeconds = _mediaPlaybackList.Items.Count == 0 ? 0 : session.NaturalDuration.TotalSeconds;
-            var positionSeconds = _mediaPlaybackList.Items.Count == 0 ? 0 : session.Position.TotalSeconds;
 
             if (Math.Abs(durationSeconds - MediaDuration) > 0.001)
                 MediaDuration = durationSeconds;
@@ -136,18 +118,79 @@ public partial class MediaViewModel : ObservableObject
                 TimelinePosition = positionSeconds;
         };
 
-        _mediaPlaybackList.MaxPlayedItemsToKeepOpen = 3;
-        _mediaPlaybackList.CurrentItemChanged += MediaPlaybackList_CurrentItemChanged;
-        _mediaPlaybackList.ItemFailed += MediaPlaybackList_ItemFailed;
-        MediaPlayer.Source = _mediaPlaybackList;
-        MediaPlayer.MediaFailed += (s, e) =>
+        _controller.CurrentChanged += (item, positionSeconds) =>
         {
-            _dispatcherQueue.TryEnqueue(() =>
+            if (item is null)
             {
-                Debug.WriteLine($"MediaPlayer failed: {e.Error}, HResult: 0x{e.ExtendedErrorCode?.HResult:X8}, Message: {e.ErrorMessage}");
-            });
+                Title = string.Empty;
+                CurrentImage = null;
+                CurrentTrack = null;
+                IsLive = false;
+                RaisePlaybackChanged(positionSeconds);
+                return;
+            }
+
+            var kind = PlaybackSourceFactory.GetKind(item);
+            IsLive = kind is SourceKind.Radio or SourceKind.TV;
+
+            var currentTrack = Playlist.FirstOrDefault(t => t.PlaybackItem == item);
+            if (currentTrack is not null)
+            {
+                Title = currentTrack.Title;
+                CurrentImage = currentTrack.Thumbnail;
+                CurrentTrack = currentTrack;
+
+                TrackStarted?.Invoke(LibraryEntry.FromTrack(currentTrack));
+
+                if (!IsLive && currentTrack.SavedPosition > TimeSpan.Zero)
+                {
+                    _controller.Seek(currentTrack.SavedPosition);
+                    positionSeconds = currentTrack.SavedPosition.TotalSeconds;
+                }
+            }
+            else
+            {
+                CurrentTrack = null;
+            }
+            RaisePlaybackChanged(positionSeconds);
+        };
+
+        _controller.ItemFailed += (failedItem, error) =>
+        {
+            try
+            {
+                var failedTrack = Playlist.FirstOrDefault(t => t.PlaybackItem == failedItem);
+                Debug.WriteLine($"ItemFailed: errorCode={error?.ErrorCode}");
+
+                if (failedTrack is not null)
+                    RemoveMedia(failedTrack);
+
+                if (error is { } itemError)
+                    _ = ShowPlaybackFailureDialogAsync(failedTrack, itemError);
+            }
+            catch (System.Runtime.InteropServices.COMException ex)
+            {
+                Debug.WriteLine($"ItemFailed cleanup COMException: HResult=0x{ex.HResult:X8}, Message={ex.Message}");
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"ItemFailed cleanup unexpected exception: {ex}");
+            }
         };
     }
+
+    /// <summary>
+    /// Raised on the UI thread whenever playback state that Discord presence cares
+    /// about changes (track, play state, live flag, position). DiscordPresenceSubscriber
+    /// listens; the view-model never formats presence.
+    /// </summary>
+    public event Action<MediaItem?, bool, bool, double>? PlaybackChanged;
+
+    private void RaisePlaybackChanged(double positionSeconds) =>
+        PlaybackChanged?.Invoke(CurrentTrack, IsPlaying, IsLive, positionSeconds);
+
+    /// <summary>Re-applies presence now (the settings page calls this when RPC is toggled).</summary>
+    public void UpdateDiscordPresence() => RaisePlaybackChanged(PlaybackPosition);
 
     #region Media buttons controls
 
@@ -190,7 +233,7 @@ public partial class MediaViewModel : ObservableObject
 
     partial void OnVolumeChanged(double value)
     {
-        MediaPlayer.Volume = Math.Clamp(value / 100.0, 0.0, 1.0);
+        _controller.SetVolume(value / 100.0);
     }
 
     [ObservableProperty]
@@ -201,41 +244,19 @@ public partial class MediaViewModel : ObservableObject
 
     public void ToggleQueue() => IsQueueVisible = !IsQueueVisible;
 
-    public void PlayPause()
-    {
-        if (IsPlaying)
-            MediaPlayer.Pause();
-        else
-            MediaPlayer.Play();
-    }
+    public void PlayPause() => _controller.PlayPause();
 
     public void CommitSeek()
     {
-        MediaPlayer.PlaybackSession.Position = TimeSpan.FromSeconds(TimelinePosition);
+        _controller.Seek(TimeSpan.FromSeconds(TimelinePosition));
         PlaybackPosition = TimelinePosition;
         IsUserInteracting = false;
-        UpdateDiscordPresence();
+        RaisePlaybackChanged(TimelinePosition);
     }
 
-    public void Previous()
-    {
-        var items = _mediaPlaybackList.Items;
-        var currentIndex = items.IndexOf(_mediaPlaybackList.CurrentItem);
-        if (currentIndex < 0 || (currentIndex == 0 && !_mediaPlaybackList.AutoRepeatEnabled && !_mediaPlaybackList.ShuffleEnabled))
-            return;
+    public void Previous() => _controller.Previous();
 
-        _mediaPlaybackList.MovePrevious();
-    }
-
-    public void Next()
-    {
-        var items = _mediaPlaybackList.Items;
-        var currentIndex = items.IndexOf(_mediaPlaybackList.CurrentItem);
-        if (currentIndex < 0 || (currentIndex == items.Count - 1 && !_mediaPlaybackList.AutoRepeatEnabled && !_mediaPlaybackList.ShuffleEnabled))
-            return;
-
-        _mediaPlaybackList.MoveNext();
-    }
+    public void Next() => _controller.Next();
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ShuffleFontWeight))]
@@ -246,7 +267,7 @@ public partial class MediaViewModel : ObservableObject
     public void Shuffle()
     {
         IsShuffleEnabled = !IsShuffleEnabled;
-        _mediaPlaybackList.ShuffleEnabled = IsShuffleEnabled;
+        _controller.SetShuffle(IsShuffleEnabled);
     }
 
     [ObservableProperty]
@@ -258,7 +279,7 @@ public partial class MediaViewModel : ObservableObject
     public void Repeat()
     {
         IsRepeatEnabled = !IsRepeatEnabled;
-        _mediaPlaybackList.AutoRepeatEnabled = IsRepeatEnabled;
+        _controller.SetRepeat(IsRepeatEnabled);
     }
 
     #endregion
@@ -324,12 +345,11 @@ public partial class MediaViewModel : ObservableObject
                 var track = MediaItem.FromLocal(res!.File.Path, res.Title, res.Artist, res.Art, res.PlaybackItem);
 
                 track.IsFavorite = _libraryService.IsFavorite(track.Kind, track.SourcePathOrUrl ?? string.Empty);
-                Playlist.Add(track);
-                _mediaPlaybackList.Items.Add(track.PlaybackItem);
+                _controller.AddToQueue(track, playNow: false);
             }
 
-            if (validResults.Count > 0 && MediaPlayer.PlaybackSession.PlaybackState == MediaPlaybackState.None)
-                MediaPlayer.Play();
+            if (validResults.Count > 0)
+                _controller.PlayIfIdle();
         }
         catch (Exception ex)
         {
@@ -339,122 +359,28 @@ public partial class MediaViewModel : ObservableObject
 
     public void RemoveMedia(MediaItem? item)
     {
-        if (item is null)
-            return;
-
-        var index = Playlist.IndexOf(item);
-        if (index < 0)
-            return;
-
-        bool wasCurrent = _mediaPlaybackList.CurrentItem == item.PlaybackItem;
-        bool wasPlaying = IsPlaying;
-
-        if (wasCurrent && Playlist.Count > 1)
-        {
-            if (index == Playlist.Count - 1)
-                _mediaPlaybackList.MovePrevious();
-            else
-                _mediaPlaybackList.MoveNext();
-        }
-
-        Playlist.RemoveAt(index);
-        _mediaPlaybackList.Items.RemoveAt(index);
-
-        if (item.PlaybackItem?.Source is IDisposable disposableSource)
-        {
-            disposableSource.Dispose();
-        }
+        _controller.RemoveMedia(item);
 
         if (Playlist.Count == 0)
         {
             MediaDuration = 0;
             PlaybackPosition = 0;
             TimelinePosition = 0;
-            MediaPlayer.Pause();
-            MediaPlayer.Source = null;
-            MediaPlayer.Source = _mediaPlaybackList;
-        }
-
-        else if (wasCurrent)
-        {
-            MediaPlayer.Pause();
-            MediaPlayer.Source = null;
-            MediaPlayer.Source = _mediaPlaybackList;
-
-            if (wasPlaying)
-            {
-                MediaPlayer.Play();
-            }
         }
     }
 
     public void ClearQueue(Func<MediaItem, bool> where)
     {
-        var doomed = Playlist.Where(where).ToList();
-        if (doomed.Count == 0)
-            return;
+        bool wasEmpty = Playlist.Count == 0;
+        _controller.ClearQueue(where);
 
-        var currentPlaybackItem = _mediaPlaybackList.CurrentItem;
-        bool wasPlaying = IsPlaying;
-        bool currentRemoved = doomed.Any(d => d.PlaybackItem == currentPlaybackItem);
-        var survivors = Playlist.Except(doomed).ToList();
-
-        if (currentRemoved)
+        if (!wasEmpty && Playlist.Count == 0)
         {
-            var currentIndex = Playlist.IndexOf(doomed.First(d => d.PlaybackItem == currentPlaybackItem));
-            var nextTrack = Playlist.Skip(currentIndex + 1)
-                .Concat(Playlist.Take(currentIndex).Reverse())
-                .FirstOrDefault(track => survivors.Contains(track));
-
-            MediaPlayer.Pause();
-            MediaPlayer.Source = null;
-
-            foreach (var item in doomed)
-            {
-                if (item.PlaybackItem?.Source is IDisposable disposableSource)
-                    disposableSource.Dispose();
-            }
-
-            _mediaPlaybackList.Items.Clear();
-            Playlist.Clear();
-
-            foreach (var track in survivors)
-            {
-                Playlist.Add(track);
-                _mediaPlaybackList.Items.Add(track.PlaybackItem);
-            }
-
-            MediaPlayer.Source = _mediaPlaybackList;
-
-            if (survivors.Count == 0)
-            {
-                MediaDuration = 0;
-                PlaybackPosition = 0;
-                TimelinePosition = 0;
-            }
-            else
-            {
-                _mediaPlaybackList.MoveTo((uint) survivors.IndexOf(nextTrack!));
-                if (wasPlaying)
-                    MediaPlayer.Play();
-            }
+            MediaDuration = 0;
+            PlaybackPosition = 0;
+            TimelinePosition = 0;
+            _discordPresence.ClearPresence();
         }
-        else
-        {
-            foreach (var item in doomed)
-            {
-                int index = Playlist.IndexOf(item);
-                if (index < 0)
-                    continue;
-                Playlist.RemoveAt(index);
-                _mediaPlaybackList.Items.RemoveAt(index);
-                if (item.PlaybackItem?.Source is IDisposable disposableSource)
-                    disposableSource.Dispose();
-            }
-        }
-
-        if (survivors.Count == 0)
-            _discordRpc.ClearPresence();
     }
 
     public void AddRadio(RadioItem station) => _ = AddRadioAsync(station, playNow: true);
@@ -567,15 +493,7 @@ public partial class MediaViewModel : ObservableObject
         await _libraryInit;
 
         track.IsFavorite = _libraryService.IsFavorite(track.Kind, track.SourcePathOrUrl ?? string.Empty);
-        Playlist.Add(track);
-        _mediaPlaybackList.Items.Add(track.PlaybackItem);
-
-        if (playNow)
-        {
-            var index = _mediaPlaybackList.Items.Count - 1;
-            _mediaPlaybackList.MoveTo((uint) index);
-            MediaPlayer.Play();
-        }
+        _controller.AddToQueue(track, playNow);
     }
 
     private async void Binder_Binding(MediaBinder sender, MediaBindingEventArgs args)
@@ -594,92 +512,7 @@ public partial class MediaViewModel : ObservableObject
         }
     }
 
-    public void PlayTrack(MediaItem track)
-    {
-        if (track?.PlaybackItem is null)
-            return;
-
-        if (_mediaPlaybackList.CurrentItem == track.PlaybackItem)
-        {
-            if (MediaPlayer.PlaybackSession.PlaybackState != MediaPlaybackState.Playing)
-            {
-                MediaPlayer.Play();
-            }
-            return;
-        }
-
-        var index = _mediaPlaybackList.Items.IndexOf(track.PlaybackItem);
-
-        if (index >= 0)
-        {
-            _mediaPlaybackList.MoveTo((uint) index);
-            MediaPlayer.Play();
-        }
-    }
-
-    private void MediaPlaybackList_CurrentItemChanged(MediaPlaybackList sender, CurrentMediaPlaybackItemChangedEventArgs args)
-    {
-        _dispatcherQueue.TryEnqueue(() =>
-        {
-            if (args.NewItem is null)
-            {
-                Title = string.Empty;
-                CurrentImage = null;
-                CurrentTrack = null;
-                IsLive = false;
-                UpdateDiscordPresence();
-                return;
-            }
-
-            var kind = PlaybackSourceFactory.GetKind(args.NewItem);
-            IsLive = kind is SourceKind.Radio or SourceKind.TV;
-
-            var currentTrack = Playlist.FirstOrDefault(t => t.PlaybackItem == args.NewItem);
-            if (currentTrack is not null)
-            {
-                Title = currentTrack.Title;
-                CurrentImage = currentTrack.Thumbnail;
-                CurrentTrack = currentTrack;
-
-                TrackStarted?.Invoke(LibraryEntry.FromTrack(currentTrack));
-
-                if (!IsLive && currentTrack.SavedPosition > TimeSpan.Zero)
-                    MediaPlayer.PlaybackSession.Position = currentTrack.SavedPosition;
-            }
-            else
-            {
-                CurrentTrack = null;
-            }
-            UpdateDiscordPresence();
-        });
-    }
-
-    private void MediaPlaybackList_ItemFailed(MediaPlaybackList sender, MediaPlaybackItemFailedEventArgs args)
-    {
-        Debug.WriteLine($"ItemFailed: {args.Error.ErrorCode}");
-        _dispatcherQueue.TryEnqueue(() =>
-        {
-            try
-            {
-                var failedTrack = Playlist.FirstOrDefault(t => t.PlaybackItem == args.Item);
-                Debug.WriteLine($"ItemFailed: errorCode={args?.Error?.ErrorCode}");
-
-                if (failedTrack is not null)
-                    RemoveMedia(failedTrack);
-
-                if (args?.Error is { } itemError)
-                    _ = ShowPlaybackFailureDialogAsync(failedTrack, itemError);
-            }
-            catch (System.Runtime.InteropServices.COMException ex)
-            {
-                Debug.WriteLine($"ItemFailed cleanup COMException: HResult=0x{ex.HResult:X8}, Message={ex.Message}");
-            }
-            catch (Exception ex)
-            {
-                Debug.WriteLine($"ItemFailed cleanup unexpected exception: {ex}");
-            }
-        });
-    }
+    public void PlayTrack(MediaItem track) => _controller.PlayTrack(track);
 
     private async Task ShowPlaybackFailureDialogAsync(MediaItem? failedTrack, MediaPlaybackItemError error)
     {
@@ -749,60 +582,7 @@ public partial class MediaViewModel : ObservableObject
 
     #endregion
 
-    public void ReleaseForTray()
-    {
-        _positionTimer.Stop();
-        _mediaPlaybackList.MaxPlayedItemsToKeepOpen = 1;
-    }
+    public void ReleaseForTray() => _controller.ReleaseForTray();
 
-    public void RestoreFromTray()
-    {
-        if (IsPlaying)
-            _positionTimer.Start();
-
-        _mediaPlaybackList.MaxPlayedItemsToKeepOpen = 3;
-    }
-
-    public void UpdateDiscordPresence()
-    {
-        if (!_settingsService.Settings.EnableDiscordRpc)
-        {
-            _discordRpc.ClearPresence();
-            return;
-        }
-
-        if (CurrentTrack is null)
-        {
-            _discordRpc.ClearPresence();
-            return;
-        }
-
-        string details = CurrentTrack.Title;
-        string state;
-
-        if (!IsPlaying)
-        {
-            state = Strings.Get("Discord_Paused");
-        }
-        else if (IsLive)
-        {
-            state = CurrentTrack.Kind switch
-            {
-                SourceKind.Radio => Strings.Get("Discord_ListeningToRadio"),
-                SourceKind.TV => Strings.Get("Discord_WatchingTV"),
-                _ => Strings.Get("Discord_Live")
-            };
-        }
-        else
-        {
-            state = string.IsNullOrWhiteSpace(CurrentTrack.Subtitle) ? "Novatune" : CurrentTrack.Subtitle;
-        }
-
-        _discordRpc.UpdatePresence(
-            details: details,
-            state: state,
-            largeImageKey: "angry-bird-angry-bird-red_1_",
-            startTime: IsPlaying ? (IsLive ? DateTime.UtcNow : DateTime.UtcNow.Subtract(TimeSpan.FromSeconds(Math.Max(0, MediaPlayer.PlaybackSession.Position.TotalSeconds)))) : null
-        );
-    }
+    public void RestoreFromTray() => _controller.RestoreFromTray();
 }
