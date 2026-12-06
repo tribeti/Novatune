@@ -25,19 +25,23 @@ namespace Novatune.App;
 public sealed partial class MainWindow : Window
 {
     public MediaViewModel ViewModel { get; }
-    private readonly SearchService _searchService = App.Current.Services.GetService<SearchService>()!;
+    private readonly SearchService _searchService;
+    private readonly SettingsService _settingsService;
+    private readonly Visualizer.AudioCaptureService _audioCapture;
 
-    public MainWindow()
+    public MainWindow(MediaViewModel viewModel, SearchService searchService, SettingsService settingsService, Visualizer.AudioCaptureService audioCapture)
     {
         // services
-        ViewModel = App.Current.Services.GetService<MediaViewModel>()!;
-        var settingsService = App.Current.Services.GetService<SettingsService>()!;
+        ViewModel = viewModel;
+        _searchService = searchService;
+        _settingsService = settingsService;
+        _audioCapture = audioCapture;
         // app color
-        ApplyAccentResources(settingsService.Settings.AccentColor);
+        ApplyAccentResources(_settingsService.Settings.AccentColor);
 
         InitializeComponent();
         // theme
-        ApplyTheme(settingsService.Settings.Theme);
+        ApplyTheme(_settingsService.Settings.Theme);
         // title bar
         this.ExtendsContentIntoTitleBar = true;
         AppWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Tall;
@@ -53,8 +57,7 @@ public sealed partial class MainWindow : Window
                 bool minimized = w.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized };
                 bool visible = w.IsVisible && !minimized;
                 ViewModel.SetWindowVisible(visible);
-                App.Current.Services.GetService<Visualizer.AudioCaptureService>()?
-                    .SetWindowVisible(visible);
+                _audioCapture.SetWindowVisible(visible);
             }
         };
         this.CenterOnScreen();
@@ -412,13 +415,12 @@ public sealed partial class MainWindow : Window
     {
         if (Output_Box.SelectedItem is ComboBoxItem { Tag: DeviceInformation device })
         {
-            var captureService = App.Current.Services.GetService<Visualizer.AudioCaptureService>();
             var isDefault = string.Equals(device.Id, _defaultRenderId, StringComparison.OrdinalIgnoreCase);
-            captureService?.SetDevice(isDefault ? null : captureService.ResolveEndpointId(device.Id));
-            ViewModel.MediaPlayer.AudioDevice = device;
+            _audioCapture.SetDevice(isDefault ? null : _audioCapture.ResolveEndpointId(device.Id));
+            ViewModel.SetAudioDevice(device);
         }
     }
 
-    private void PlaybackSpeedSlider_ValueChanged(object _, RangeBaseValueChangedEventArgs e) => ViewModel.MediaPlayer.PlaybackSession.PlaybackRate = PlaybackSpeedSlider.Value;
+    private void PlaybackSpeedSlider_ValueChanged(object _, RangeBaseValueChangedEventArgs e) => ViewModel.SetPlaybackRate(PlaybackSpeedSlider.Value);
 
 }

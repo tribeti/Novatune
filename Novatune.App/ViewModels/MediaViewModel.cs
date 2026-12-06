@@ -12,6 +12,7 @@ using System.Diagnostics;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Windows.Devices.Enumeration;
 using Windows.Media.Core;
 using Windows.Media.Playback;
 using Windows.Storage.Pickers;
@@ -42,6 +43,10 @@ public partial class MediaViewModel : ObservableObject
         _windowVisible = visible;
         _controller.SetWindowVisible(visible);
     }
+
+    public void SetAudioDevice(DeviceInformation? device) => _controller.SetAudioDevice(device);
+
+    public void SetPlaybackRate(double rate) => _controller.SetPlaybackRate(rate);
 
     private readonly LibraryService _libraryService;
     private readonly DialogService _dialogService;

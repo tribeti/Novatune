@@ -36,7 +36,11 @@ public partial class App : Application
         var language = settingsService.Settings.Language;
         Microsoft.Windows.Globalization.ApplicationLanguages.PrimaryLanguageOverride = language is AppSettings.DefaultLanguage or "vi-VN" ? language : AppSettings.DefaultLanguage;
 
-        MainWindow = new MainWindow();
+        MainWindow = new MainWindow(
+            Services.GetRequiredService<MediaViewModel>(),
+            Services.GetRequiredService<SearchService>(),
+            settingsService,
+            Services.GetRequiredService<Visualizer.AudioCaptureService>());
         MainWindow.Activate();
 
         MainWindow.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>

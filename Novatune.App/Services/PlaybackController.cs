@@ -5,12 +5,13 @@ using System;
 using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Linq;
+using Windows.Devices.Enumeration;
 using Windows.Media.Playback;
 
 namespace Novatune.App.Services;
 
 /// <summary>
-/// The playback engine (GLOSSARY: playback controller). Owns MediaPlayer, the
+/// The playback engine. Owns MediaPlayer, the
 /// playback list and the position timer, and performs all queue surgery.
 /// Raises events for the UI; knows nothing about view state.
 /// </summary>
@@ -127,6 +128,10 @@ internal class PlaybackController
     public void SetRepeat(bool enabled) => _list.AutoRepeatEnabled = enabled;
 
     public void SetVolume(double normalized) => Player.Volume = Math.Clamp(normalized, 0.0, 1.0);
+
+    public void SetAudioDevice(DeviceInformation? device) => Player.AudioDevice = device;
+
+    public void SetPlaybackRate(double rate) => Player.PlaybackSession.PlaybackRate = rate;
 
     public void PlayTrack(MediaItem track)
     {
