@@ -13,10 +13,8 @@ using System.Diagnostics;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using Windows.Media;
 using Windows.Media.Core;
 using Windows.Media.Playback;
-using Windows.Storage.FileProperties;
 using Windows.Storage.Pickers;
 using WinRT.Interop;
 
@@ -285,6 +283,12 @@ public partial class MediaViewModel : ObservableObject
         var picker = new FileOpenPicker { SuggestedStartLocation = PickerLocationId.DocumentsLibrary, ViewMode = PickerViewMode.List };
         picker.FileTypeFilter.Add(".mp3");
         picker.FileTypeFilter.Add(".flac");
+        picker.FileTypeFilter.Add(".wav");
+        picker.FileTypeFilter.Add(".m4a");
+        picker.FileTypeFilter.Add(".aac");
+        picker.FileTypeFilter.Add(".wma");
+        picker.FileTypeFilter.Add(".ogg");
+        picker.FileTypeFilter.Add(".opus");
         var hwnd = WindowNative.GetWindowHandle((App.Current as App)!.MainWindow);
         InitializeWithWindow.Initialize(picker, hwnd);
 
@@ -297,39 +301,14 @@ public partial class MediaViewModel : ObservableObject
 
         var tasks = files.Select(async file =>
         {
-            StorageItemThumbnail? thumbnail = null;
             try
             {
-                var source = MediaSource.CreateFromStorageFile(file);
-                source.CustomProperties["Kind"] = SourceKind.Local.ToString();
-                var musicProps = await file.Properties.GetMusicPropertiesAsync();
-                thumbnail = await file.GetThumbnailAsync(ThumbnailMode.MusicView, 100);
-
-                var playbackItem = new MediaPlaybackItem(source);
-
-                var props = playbackItem.GetDisplayProperties();
-                props.Type = MediaPlaybackType.Music;
-
-                string title = string.IsNullOrWhiteSpace(musicProps.Title) ? file.DisplayName : musicProps.Title;
-                string artist = musicProps.Artist;
-
-                props.MusicProperties.Title = title;
-                props.MusicProperties.Artist = artist;
-                playbackItem.ApplyDisplayProperties(props);
-
-                return new
-                {
-                    File = file,
-                    Title = title,
-                    Artist = artist,
-                    Thumbnail = thumbnail,
-                    PlaybackItem = playbackItem
-                };
+                var (playbackItem, title, artist, art) = await PlaybackSourceFactory.FromStorageFileAsync(file);
+                return new { File = file, Title = title, Artist = artist, Art = art, PlaybackItem = playbackItem };
             }
             catch (Exception ex)
             {
                 Debug.WriteLine($"Failed to process file {file.Name}: {ex.Message}");
-                thumbnail?.Dispose();
                 return null;
             }
         });
@@ -338,36 +317,18 @@ public partial class MediaViewModel : ObservableObject
 
         try
         {
-            var validResults = results.Where(r => r is not null);
+            var validResults = results.Where(r => r is not null).ToList();
 
             foreach (var res in validResults)
             {
-                BitmapImage? bitmap = null;
-                try
-                {
-                    if (res!.Thumbnail is not null)
-                    {
-                        bitmap = new BitmapImage
-                        {
-                            DecodePixelWidth = 100,
-                            DecodePixelType = DecodePixelType.Physical
-                        };
-                        await bitmap.SetSourceAsync(res.Thumbnail);
-                    }
-                }
-                finally
-                {
-                    res!.Thumbnail?.Dispose();
-                }
-
-                var track = MediaItem.FromLocal(res.File.Path, res.Title, res.Artist, bitmap, res.PlaybackItem);
+                var track = MediaItem.FromLocal(res!.File.Path, res.Title, res.Artist, res.Art, res.PlaybackItem);
 
                 track.IsFavorite = _libraryService.IsFavorite(track.Kind, track.SourcePathOrUrl ?? string.Empty);
                 Playlist.Add(track);
                 _mediaPlaybackList.Items.Add(track.PlaybackItem);
             }
 
-            if (validResults.Any() && MediaPlayer.PlaybackSession.PlaybackState == MediaPlaybackState.None)
+            if (validResults.Count > 0 && MediaPlayer.PlaybackSession.PlaybackState == MediaPlaybackState.None)
                 MediaPlayer.Play();
         }
         catch (Exception ex)
@@ -504,19 +465,9 @@ public partial class MediaViewModel : ObservableObject
     {
         try
         {
-            var binder = new MediaBinder { Token = $"{station.UrlResolved}" };
-            binder.Binding += Binder_Binding;
-
-            var source = MediaSource.CreateFromMediaBinder(binder);
-            source.CustomProperties["Kind"] = SourceKind.Radio.ToString();
-
-            var playbackItem = new MediaPlaybackItem(source);
-
-            var props = playbackItem.GetDisplayProperties();
-            props.Type = MediaPlaybackType.Music;
-            props.MusicProperties.Title = station.Name;
-            props.MusicProperties.Artist = Strings.Get("Smtc_RadioArtist");
-            playbackItem.ApplyDisplayProperties(props);
+            var playbackItem = PlaybackSourceFactory.FromBinder(
+                station.UrlResolved, station.Name, Strings.Get("Smtc_RadioArtist"),
+                SourceKind.Radio, asMusic: true, Binder_Binding);
 
             var track = MediaItem.FromRadio(station, playbackItem);
 
@@ -542,16 +493,7 @@ public partial class MediaViewModel : ObservableObject
 
             if (audioUrl is not null)
             {
-                var source = MediaSource.CreateFromUri(new Uri(audioUrl));
-                source.CustomProperties["Kind"] = SourceKind.Youtube.ToString();
-
-                var playbackItem = new MediaPlaybackItem(source);
-
-                var props = playbackItem.GetDisplayProperties();
-                props.Type = MediaPlaybackType.Video;
-                props.VideoProperties.Title = item.Title;
-                props.VideoProperties.Subtitle = item.Author;
-                playbackItem.ApplyDisplayProperties(props);
+                var playbackItem = PlaybackSourceFactory.FromUrl(audioUrl, item.Title, item.Author, SourceKind.Youtube);
 
                 var track = MediaItem.FromYoutube(item, playbackItem);
 
@@ -592,24 +534,8 @@ public partial class MediaViewModel : ObservableObject
         }
     }
 
-    private MediaPlaybackItem CreatePlaybackItem(string url, string title, string subtitle, SourceKind kind)
-    {
-        var binder = new MediaBinder { Token = url };
-        binder.Binding += Binder_Binding;
-
-        var source = MediaSource.CreateFromMediaBinder(binder);
-        source.CustomProperties["Kind"] = kind.ToString();
-
-        var playbackItem = new MediaPlaybackItem(source);
-
-        var props = playbackItem.GetDisplayProperties();
-        props.Type = MediaPlaybackType.Video;
-        props.VideoProperties.Title = title;
-        props.VideoProperties.Subtitle = subtitle;
-        playbackItem.ApplyDisplayProperties(props);
-
-        return playbackItem;
-    }
+    private MediaPlaybackItem CreatePlaybackItem(string url, string title, string subtitle, SourceKind kind) =>
+        PlaybackSourceFactory.FromBinder(url, title, subtitle, kind, asMusic: false, Binder_Binding);
 
     public void AddTV(IptvChannel channel) => _ = AddTVAsync(channel, playNow: true);
 
@@ -705,8 +631,8 @@ public partial class MediaViewModel : ObservableObject
                 return;
             }
 
-            var kind = args.NewItem.Source.CustomProperties["Kind"] as string ?? "Unknown";
-            IsLive = (kind == SourceKind.Radio.ToString() || kind == SourceKind.TV.ToString());
+            var kind = PlaybackSourceFactory.GetKind(args.NewItem);
+            IsLive = kind is SourceKind.Radio or SourceKind.TV;
 
             var currentTrack = Playlist.FirstOrDefault(t => t.PlaybackItem == args.NewItem);
             if (currentTrack is not null)
@@ -814,46 +740,9 @@ public partial class MediaViewModel : ObservableObject
     {
         var file = await Windows.Storage.StorageFile.GetFileFromPathAsync(entry.SourcePathOrUrl);
 
-        var source = MediaSource.CreateFromStorageFile(file);
-        source.CustomProperties["Kind"] = SourceKind.Local.ToString();
+        var (playbackItem, art) = await PlaybackSourceFactory.FromLibraryFileAsync(file, entry.Title, entry.Subtitle);
 
-        bool isVideo = file.FileType.Equals(".mp4", StringComparison.OrdinalIgnoreCase) ||
-                       file.FileType.Equals(".mkv", StringComparison.OrdinalIgnoreCase) ||
-                       file.FileType.Equals(".wmv", StringComparison.OrdinalIgnoreCase);
-
-        var playbackItem = new MediaPlaybackItem(source);
-
-        var props = playbackItem.GetDisplayProperties();
-        props.Type = isVideo ? MediaPlaybackType.Video : MediaPlaybackType.Music;
-        if (isVideo)
-            props.VideoProperties.Title = entry.Title;
-        else
-        {
-            props.MusicProperties.Title = entry.Title;
-            props.MusicProperties.Artist = entry.Subtitle;
-        }
-        playbackItem.ApplyDisplayProperties(props);
-
-        BitmapImage? bitmap = null;
-        try
-        {
-            using var thumbnail = await file.GetThumbnailAsync(ThumbnailMode.MusicView, 100);
-            if (thumbnail is not null)
-            {
-                bitmap = new BitmapImage
-                {
-                    DecodePixelWidth = 100,
-                    DecodePixelType = DecodePixelType.Physical
-                };
-                await bitmap.SetSourceAsync(thumbnail);
-            }
-        }
-        catch (Exception ex)
-        {
-            Debug.WriteLine($"Thumbnail for '{entry.Title}' unavailable: {ex.Message}");
-        }
-
-        var track = MediaItem.FromLocal(entry.SourcePathOrUrl, entry.Title, entry.Subtitle, bitmap, playbackItem);
+        var track = MediaItem.FromLocal(entry.SourcePathOrUrl, entry.Title, entry.Subtitle, art, playbackItem);
         track.IsFavorite = _libraryService.IsFavorite(SourceKind.Local, entry.SourcePathOrUrl);
         return track;
     }
