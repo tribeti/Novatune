@@ -2,12 +2,11 @@ using Microsoft.Data.Sqlite;
 using Novatune.App.Models;
 using System;
 using System.Collections.Generic;
-using System.IO;
 
 namespace Novatune.App.Services;
 
 /// <summary>
-/// Static data-access layer for playlist storage in SQLite.
+/// Data-access layer for playlist storage in SQLite.
 /// Database file: %LocalAppData%\Novatune\novatune.db
 ///
 /// Schema:
@@ -16,25 +15,12 @@ namespace Novatune.App.Services;
 /// </summary>
 public class PlaylistDatabase
 {
-    private static readonly string _dbPath = BuildDbPath();
+    private readonly string _dbPath;
 
-    private static string BuildDbPath()
-    {
-        string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        string appFolder = Path.Combine(localAppData, "Novatune");
-        Directory.CreateDirectory(appFolder);
-        return Path.Combine(appFolder, "novatune.db");
-    }
+    /// <summary>Path injected by the composition root; tests can pass a temp file.</summary>
+    public PlaylistDatabase(string dbPath) => _dbPath = dbPath;
 
-    private SqliteConnection CreateConnection()
-    {
-        var db = new SqliteConnection($"Filename={_dbPath}");
-        db.Open();
-        // writers can collide (history writes vs playlist refresh); wait instead of throwing SQLITE_BUSY
-        using var busyCmd = new SqliteCommand("PRAGMA busy_timeout=3000;", db);
-        busyCmd.ExecuteNonQuery();
-        return db;
-    }
+    private SqliteConnection CreateConnection() => SqliteConnections.Open(_dbPath);
 
     /// <summary>
     /// Creates the database file and tables if they don't already exist.
@@ -47,10 +33,6 @@ public class PlaylistDatabase
         // Enable WAL mode for better concurrent read/write performance
         using (var walCmd = new SqliteCommand("PRAGMA journal_mode=WAL;", db))
             walCmd.ExecuteNonQuery();
-
-        // Enable foreign key enforcement
-        using (var fkCmd = new SqliteCommand("PRAGMA foreign_keys=ON;", db))
-            fkCmd.ExecuteNonQuery();
 
         const string createPlaylists =
             """
@@ -165,10 +147,6 @@ public class PlaylistDatabase
         ArgumentNullException.ThrowIfNull(playlist);
 
         using var db = CreateConnection();
-
-        using var fkCmd = new SqliteCommand("PRAGMA foreign_keys=ON;", db);
-        fkCmd.ExecuteNonQuery();
-
         using var transaction = db.BeginTransaction();
         UpsertPlaylistCore(db, transaction, playlist);
         transaction.Commit();
@@ -185,10 +163,6 @@ public class PlaylistDatabase
             return;
 
         using var db = CreateConnection();
-
-        using var fkCmd = new SqliteCommand("PRAGMA foreign_keys=ON;", db);
-        fkCmd.ExecuteNonQuery();
-
         using var transaction = db.BeginTransaction();
         foreach (var playlist in playlists)
             UpsertPlaylistCore(db, transaction, playlist);
@@ -258,10 +232,6 @@ public class PlaylistDatabase
         ArgumentNullException.ThrowIfNull(playlistId);
 
         using var db = CreateConnection();
-
-        using var fkCmd = new SqliteCommand("PRAGMA foreign_keys=ON;", db);
-        fkCmd.ExecuteNonQuery();
-
         using var transaction = db.BeginTransaction();
 
         using var cmd = new SqliteCommand("DELETE FROM Playlists WHERE PlaylistId = @PlaylistId;", db, transaction);

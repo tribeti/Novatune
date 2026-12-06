@@ -3,6 +3,7 @@ using Microsoft.UI.Xaml;
 using Novatune.App.Services;
 using Novatune.App.ViewModels;
 using System;
+using System.IO;
 
 namespace Novatune.App;
 
@@ -44,11 +45,14 @@ public partial class App : Application
 
     private static ServiceProvider ConfigureServices()
     {
+        string appDataDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Novatune");
+        Directory.CreateDirectory(appDataDir);
+
         var services = new ServiceCollection();
         services.AddSingleton<MediaViewModel>();
         services.AddSingleton<LibraryViewModel>();
         services.AddSingleton<PlaylistViewModel>();
-        services.AddSingleton<SettingsService>();
+        services.AddSingleton(new SettingsService(Path.Combine(appDataDir, "settings.json")));
         services.AddSingleton<PlaylistStorageService>();
         services.AddSingleton<LibraryService>();
         services.AddSingleton<DiscordRpcService>();
@@ -59,8 +63,8 @@ public partial class App : Application
         services.AddSingleton<RadioService>();
         services.AddSingleton<TVService>();
         services.AddSingleton<SearchService>();
-        services.AddSingleton<LibraryDatabase>();
-        services.AddSingleton<PlaylistDatabase>();
+        services.AddSingleton(new LibraryDatabase(Path.Combine(appDataDir, "novatune.db")));
+        services.AddSingleton(new PlaylistDatabase(Path.Combine(appDataDir, "novatune.db")));
         return services.BuildServiceProvider();
     }
 }

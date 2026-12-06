@@ -1,4 +1,3 @@
-using System;
 using System.IO;
 using System.Text.Json;
 
@@ -37,13 +36,10 @@ public class SettingsService
     private readonly string _settingsPath;
     public AppSettings Settings { get; private set; }
 
-    public SettingsService()
+    /// <summary>Path injected by the composition root; tests can pass a temp file.</summary>
+    public SettingsService(string settingsPath)
     {
-        string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        string appFolder = Path.Combine(localAppData, "Novatune");
-        Directory.CreateDirectory(appFolder);
-        _settingsPath = Path.Combine(appFolder, "settings.json");
-
+        _settingsPath = settingsPath;
         Settings = Load();
     }
 

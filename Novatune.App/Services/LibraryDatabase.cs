@@ -2,12 +2,11 @@ using Microsoft.Data.Sqlite;
 using Novatune.App.Models;
 using System;
 using System.Collections.Generic;
-using System.IO;
 
 namespace Novatune.App.Services;
 
 /// <summary>
-/// Static data-access layer for the media library (favourites + play history)
+/// Data-access layer for the media library (favourites + play history)
 /// stored in the same SQLite file as playlists: %LocalAppData%\Novatune\novatune.db
 ///
 /// Schema:
@@ -19,25 +18,12 @@ public class LibraryDatabase
     /// <summary>Maximum number of play-history rows kept.</summary>
     public const int HistoryCap = 50;
 
-    private static readonly string _dbPath = BuildDbPath();
+    private readonly string _dbPath;
 
-    private static string BuildDbPath()
-    {
-        string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        string appFolder = Path.Combine(localAppData, "Novatune");
-        Directory.CreateDirectory(appFolder);
-        return Path.Combine(appFolder, "novatune.db");
-    }
+    /// <summary>Path injected by the composition root; tests can pass a temp file.</summary>
+    public LibraryDatabase(string dbPath) => _dbPath = dbPath;
 
-    private SqliteConnection CreateConnection()
-    {
-        var db = new SqliteConnection($"Filename={_dbPath}");
-        db.Open();
-        // writers can collide (history writes vs playlist refresh); wait instead of throwing SQLITE_BUSY
-        using var busyCmd = new SqliteCommand("PRAGMA busy_timeout=3000;", db);
-        busyCmd.ExecuteNonQuery();
-        return db;
-    }
+    private SqliteConnection CreateConnection() => SqliteConnections.Open(_dbPath);
 
     /// <summary>
     /// Creates the library tables if they don't already exist.
@@ -46,9 +32,6 @@ public class LibraryDatabase
     public void InitializeDatabase()
     {
         using var db = CreateConnection();
-
-        using (var fkCmd = new SqliteCommand("PRAGMA foreign_keys=ON;", db))
-            fkCmd.ExecuteNonQuery();
 
         const string createFavorites =
             """
