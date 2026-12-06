@@ -2,11 +2,9 @@ using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Novatune.App.Models;
 using System;
-using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Linq;
-using Windows.Media.Core;
 using Windows.Media.Playback;
 
 namespace Novatune.App.Services;
@@ -18,7 +16,6 @@ namespace Novatune.App.Services;
 /// </summary>
 internal class PlaybackController
 {
-    // exposed for the TV video surface + MainWindow device/rate until #6 un-leaks the engine
     public MediaPlayer Player { get; } = new();
 
     private readonly MediaPlaybackList _list = new();

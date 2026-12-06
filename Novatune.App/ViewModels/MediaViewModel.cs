@@ -1,7 +1,6 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Microsoft.UI.Dispatching;
-using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Novatune.App.Models;
 using Novatune.App.Services;
@@ -31,7 +30,6 @@ public partial class MediaViewModel : ObservableObject
     private readonly StreamResolver _streamResolver;
     private readonly Task _libraryInit;
 
-    // pass-through to the engine (TVPage video surface + MainWindow device/rate) — un-leaking it is #6's job
     public MediaPlayer MediaPlayer => _controller.Player;
 
     [ObservableProperty]

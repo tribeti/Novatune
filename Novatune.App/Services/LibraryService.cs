@@ -1,7 +1,6 @@
 using Novatune.App.Models;
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -11,6 +10,7 @@ namespace Novatune.App.Services;
 /// <summary>
 /// In-memory facade over LibraryDatabase for favourites and play history.
 /// Favorites are cached for fast Contains checks; history is written-through.
+/// The gate + Task.Run + failure policy lives in DbExecution.
 /// </summary>
 public class LibraryService
 {
@@ -35,97 +35,63 @@ public class LibraryService
     {
         if (_isLoaded)
             return Task.CompletedTask;
-        // callers are all on the UI thread, so no ??= race is possible
         return _initializationTask = LoadCoreAsync();
     }
 
-    private async Task LoadCoreAsync()
-    {
-        await _semaphore.WaitAsync().ConfigureAwait(false);
-        try
-        {
-            if (_isLoaded)
-                return;
+    private Task<List<LibraryEntry>> LoadCoreAsync() =>
+        DbExecution.TryRunAsync(
+            _semaphore, "load library from DB",
+            () =>
+            {
+                if (_isLoaded)
+                    return _favorites;
 
-            try
-            {
-                _favorites = await Task.Run(() =>
-                {
-                    _database.InitializeDatabase();
-                    return _database.GetFavorites();
-                }).ConfigureAwait(false);
-                _favoriteKeys = _favorites.Select(f => f.Key).ToHashSet(StringComparer.Ordinal);
+                _database.InitializeDatabase();
+                var favorites = _database.GetFavorites();
+                _favoriteKeys = favorites.Select(f => f.Key).ToHashSet(StringComparer.Ordinal);
                 _isLoaded = true;
-            }
-            catch (Exception ex)
-            {
-                Debug.WriteLine($"Failed to load library from DB: {ex.Message}");
-                _favorites = [];
-                _favoriteKeys = new HashSet<string>(StringComparer.Ordinal);
-            }
-        }
-        finally
-        {
-            _semaphore.Release();
-        }
-    }
+                return favorites;
+            },
+            favorites => _favorites = favorites,
+            fallback: []);
 
     #region Favorites
 
     public bool IsFavorite(SourceKind kind, string sourcePathOrUrl) =>
         _favoriteKeys.Contains(new LibraryEntry { Kind = kind, SourcePathOrUrl = sourcePathOrUrl }.Key);
 
-    public async Task<bool> AddFavoriteAsync(LibraryEntry entry)
+    public Task<bool> AddFavoriteAsync(LibraryEntry entry)
     {
         ArgumentNullException.ThrowIfNull(entry);
 
-        await _semaphore.WaitAsync().ConfigureAwait(false);
-        try
-        {
-            bool added = await Task.Run(() => _database.AddFavorite(entry)).ConfigureAwait(false);
-            if (added)
+        return DbExecution.TryRunAsync(
+            _semaphore, "add favourite",
+            () => _database.AddFavorite(entry),
+            added =>
             {
-                _favorites.Add(entry);
-                _favoriteKeys.Add(entry.Key);
-            }
-            return added;
-        }
-        catch (Exception ex)
-        {
-            Debug.WriteLine($"Failed to add favourite: {ex.Message}");
-            return false;
-        }
-        finally
-        {
-            _semaphore.Release();
-        }
+                if (added)
+                {
+                    _favorites.Add(entry);
+                    _favoriteKeys.Add(entry.Key);
+                }
+            },
+            fallback: false);
     }
 
-    public async Task<bool> RemoveFavoriteAsync(SourceKind kind, string sourcePathOrUrl)
-    {
-        await _semaphore.WaitAsync().ConfigureAwait(false);
-        try
-        {
-            bool removed = await Task.Run(() => _database.RemoveFavorite(kind, sourcePathOrUrl)).ConfigureAwait(false);
-            if (removed)
+    public Task<bool> RemoveFavoriteAsync(SourceKind kind, string sourcePathOrUrl) =>
+        DbExecution.TryRunAsync(
+            _semaphore, "remove favourite",
+            () => _database.RemoveFavorite(kind, sourcePathOrUrl),
+            removed =>
             {
-                var key = new LibraryEntry { Kind = kind, SourcePathOrUrl = sourcePathOrUrl }.Key;
-                _favorites.RemoveAll(f => f.Key == key);
-                _favoriteKeys.Remove(key);
-            }
-            return removed;
-        }
-        catch (Exception ex)
-        {
-            Debug.WriteLine($"Failed to remove favourite: {ex.Message}");
-            return false;
-        }
-        finally
-        {
-            _semaphore.Release();
-        }
-    }
-
+                if (removed)
+                {
+                    var key = new LibraryEntry { Kind = kind, SourcePathOrUrl = sourcePathOrUrl }.Key;
+                    _favorites.RemoveAll(f => f.Key == key);
+                    _favoriteKeys.Remove(key);
+                }
+            },
+            fallback: false);
     #endregion
 
     #region Play history
@@ -134,74 +100,36 @@ public class LibraryService
     {
         ArgumentNullException.ThrowIfNull(entry);
 
-        _ = Task.Run(async () =>
-        {
-            await _semaphore.WaitAsync().ConfigureAwait(false);
-            try
-            {
-                _database.AddHistory(entry);
-            }
-            catch (Exception ex)
-            {
-                Debug.WriteLine($"Failed to record history: {ex.Message}");
-            }
-            finally
-            {
-                _semaphore.Release();
-            }
-        });
+        DbExecution.FireAndForget(_semaphore, "record history", () => _database.AddHistory(entry));
     }
 
-    public async Task<bool> RemoveHistoryAsync(SourceKind kind, string sourcePathOrUrl)
-    {
-        await _semaphore.WaitAsync().ConfigureAwait(false);
-        try
-        {
-            await Task.Run(() => _database.RemoveHistory(kind, sourcePathOrUrl)).ConfigureAwait(false);
-            return true;
-        }
-        catch (Exception ex)
-        {
-            Debug.WriteLine($"Failed to remove history entry: {ex.Message}");
-            return false;
-        }
-        finally
-        {
-            _semaphore.Release();
-        }
-    }
+    public Task<bool> RemoveHistoryAsync(SourceKind kind, string sourcePathOrUrl) =>
+        DbExecution.TryRunAsync(
+            _semaphore, "remove history entry",
+            () =>
+            {
+                _database.RemoveHistory(kind, sourcePathOrUrl);
+                return true;
+            },
+            onSuccess: null,
+            fallback: false);
 
-    public async Task<bool> ClearHistoryAsync()
-    {
-        await _semaphore.WaitAsync().ConfigureAwait(false);
-        try
-        {
-            await Task.Run(_database.ClearHistory).ConfigureAwait(false);
-            return true;
-        }
-        catch (Exception ex)
-        {
-            Debug.WriteLine($"Failed to clear history: {ex.Message}");
-            return false;
-        }
-        finally
-        {
-            _semaphore.Release();
-        }
-    }
+    public Task<bool> ClearHistoryAsync() =>
+        DbExecution.TryRunAsync(
+            _semaphore, "clear history",
+            () =>
+            {
+                _database.ClearHistory();
+                return true;
+            },
+            onSuccess: null,
+            fallback: false);
 
-    public async Task<List<LibraryEntry>> GetHistoryAsync(int limit = LibraryDatabase.HistoryCap)
-    {
-        await _semaphore.WaitAsync().ConfigureAwait(false);
-        try
-        {
-            return await Task.Run(() => _database.GetHistory(limit)).ConfigureAwait(false);
-        }
-        finally
-        {
-            _semaphore.Release();
-        }
-    }
+    public Task<List<LibraryEntry>> GetHistoryAsync(int limit = LibraryDatabase.HistoryCap) =>
+        DbExecution.RunAsync(
+            _semaphore, "read play history",
+            () => _database.GetHistory(limit),
+            onSuccess: null);
 
     #endregion
 }

@@ -138,6 +138,7 @@ public class LibraryDatabase
     /// <summary>
     /// Records a play. Keeps at most one row per media: a replay removes the old
     /// row and re-inserts at the top with a fresh PlayedAt, then trims to HistoryCap.
+    /// Mirrored in-memory by LibraryViewModel.AddToRecent — keep the two rules in sync.
     /// </summary>
     public void AddHistory(LibraryEntry entry)
     {
