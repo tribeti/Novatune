@@ -354,6 +354,9 @@
   <data name="Dialog_ImportingPlaylist" xml:space="preserve">
     <value>Importing playlist...</value>
   </data>
+  <data name="Dialog_LoadLibraryFailed" xml:space="preserve">
+    <value>Failed to load library data. Favourites, history and playlists may be unavailable.</value>
+  </data>
   <data name="Dialog_Error" xml:space="preserve">
     <value>Error</value>
   </data>

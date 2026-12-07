@@ -59,15 +59,16 @@ public partial class LibraryViewModel : ObservableObject
     private bool _loaded;
     private readonly SemaphoreSlim _loadSemaphore = new(1, 1);
 
-    /// <summary>Loads favourites and history once; later calls are no-ops (mutations reload explicitly).</summary>
-    public async Task LoadAsync()
+    /// <summary>Loads favourites and history once; later calls are no-ops (mutations reload explicitly).
+    /// Returns false when loading failed — retry on the next call.</summary>
+    public async Task<bool> LoadAsync()
     {
         if (_loaded)
-            return;
-        await ReloadAsync();
+            return true;
+        return await ReloadAsync();
     }
 
-    private async Task ReloadAsync()
+    private async Task<bool> ReloadAsync()
     {
         await _loadSemaphore.WaitAsync();
         try
@@ -86,11 +87,12 @@ public partial class LibraryViewModel : ObservableObject
 
             HasFavorites = Favorites.Count > 0;
             _loaded = true;
+            return true;
         }
         catch (Exception ex)
         {
-            // _loaded stays false so LoadAsync can retry after a failed load
             Debug.WriteLine($"Failed to load library: {ex.Message}");
+            return false;
         }
         finally
         {

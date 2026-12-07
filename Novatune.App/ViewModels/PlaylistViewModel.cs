@@ -12,21 +12,16 @@ namespace Novatune.App.ViewModels;
 /// View model for the Library page's online playlists: load, import, refresh, remove.
 /// Favourites and history live in LibraryViewModel; playback is delegated to MediaViewModel.
 /// </summary>
-public partial class PlaylistViewModel : ObservableObject
+public partial class PlaylistViewModel(PlaylistStorageService storage, YoutubeService youtubeService) : ObservableObject
 {
-    private readonly PlaylistStorageService _storage;
-    private readonly YoutubeService _youtubeService;
+    private readonly PlaylistStorageService _storage = storage;
+    private readonly YoutubeService _youtubeService = youtubeService;
 
     public ObservableCollection<YoutubePlaylist> OnlinePlaylistItems { get; } = [];
 
-    public PlaylistViewModel(PlaylistStorageService storage, YoutubeService youtubeService)
-    {
-        _storage = storage;
-        _youtubeService = youtubeService;
-    }
-
-    /// <summary>Loads stored playlists, then re-reads them once the background YouTube refresh finishes.</summary>
-    public async Task LoadAsync()
+    /// <summary>Loads stored playlists, then re-reads them once the background YouTube refresh finishes.
+    /// Returns false when loading failed.</summary>
+    public async Task<bool> LoadAsync()
     {
         try
         {
@@ -35,10 +30,12 @@ public partial class PlaylistViewModel : ObservableObject
 
             await _storage.RefreshTask;
             RefreshItems();
+            return true;
         }
         catch (Exception ex)
         {
             Debug.WriteLine($"Failed to load playlists: {ex.Message}");
+            return false;
         }
     }
 

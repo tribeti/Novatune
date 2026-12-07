@@ -354,6 +354,9 @@
   <data name="Dialog_ImportingPlaylist" xml:space="preserve">
     <value>Đang nhập danh sách phát...</value>
   </data>
+  <data name="Dialog_LoadLibraryFailed" xml:space="preserve">
+    <value>Không tải được dữ liệu thư viện. Yêu thích, lịch sử và playlist có thể không khả dụng.</value>
+  </data>
   <data name="Dialog_Error" xml:space="preserve">
     <value>Lỗi</value>
   </data>

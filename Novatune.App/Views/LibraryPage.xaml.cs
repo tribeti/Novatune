@@ -26,13 +26,19 @@ public sealed partial class LibraryPage : Page
         InitializeComponent();
         Vm = App.Current.Services.GetRequiredService<LibraryViewModel>();
         PlaylistsVm = App.Current.Services.GetRequiredService<PlaylistViewModel>();
-        _ = PlaylistsVm.LoadAsync();
+        _ = ShowLoadErrorAsync(PlaylistsVm.LoadAsync());
     }
 
     protected override void OnNavigatedTo(NavigationEventArgs e)
     {
         base.OnNavigatedTo(e);
-        _ = Vm.LoadAsync();
+        _ = ShowLoadErrorAsync(Vm.LoadAsync());
+    }
+
+    private async Task ShowLoadErrorAsync(Task<bool> load)
+    {
+        if (!await load)
+            await _dialogService.ShowErrorAsync(Strings.Get("Dialog_LoadLibraryFailed"));
     }
 
     private async void AddPlaylist_Click(object sender, RoutedEventArgs e)
