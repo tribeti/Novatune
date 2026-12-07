@@ -46,7 +46,7 @@
 	
 	<ItemGroup>
 		<PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
-		<PackageReference Include="CommunityToolkit.WinUI.Controls.Primitives" Version="8.2.251219" />
+		<PackageReference Include="CommunityToolkit.WinUI.Controls.Primitives" Version="8.3.261203" />
 		<PackageReference Include="DiscordRPC-NativeAOT" Version="1.0.2" />
 		<PackageReference Include="Microsoft.Data.Sqlite" Version="11.0.0" />
 		<PackageReference Include="Microsoft.Extensions.Caching.Memory" Version="11.0.0" />
@@ -59,7 +59,7 @@
 		<PackageReference Include="Microsoft.WindowsAppSDK" Version="2.7.0" />
 		<PackageReference Include="NAudio" Version="3.3.0" />
 		<PackageReference Include="WinUIEx" Version="2.9.3" />
-		<PackageReference Include="YoutubeExplode" Version="6.6.3" />
+		<PackageReference Include="YoutubeExplode" Version="6.6.4" />
 
 		<!--delete bloat-->
 		<PackageReference Include="Microsoft.WindowsAppSDK.AI" Version="*">
