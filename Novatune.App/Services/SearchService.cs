@@ -6,16 +6,27 @@ using System.Threading.Tasks;
 
 namespace Novatune.App.Services;
 
-public static class SearchService
+public sealed class SearchService
 {
-    public static async Task<List<MediaItem>> SearchAllAsync(string keyword, CancellationToken cancellationToken = default)
+    private readonly RadioService _radioService;
+    private readonly YoutubeService _youtubeService;
+    private readonly TVService _tvService;
+
+    public SearchService(RadioService radioService, YoutubeService youtubeService, TVService tvService)
+    {
+        _radioService = radioService;
+        _youtubeService = youtubeService;
+        _tvService = tvService;
+    }
+
+    public async Task<List<MediaItem>> SearchAllAsync(string keyword, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(keyword))
             return [];
 
-        var stationsTask = RadioService.SearchStationsAsync(keyword, cancellationToken);
-        var videosTask = YoutubeService.SearchVideosAsync(keyword, cancellationToken);
-        var tvTask = TVService.SearchChannelsAsync(keyword, cancellationToken);
+        var stationsTask = _radioService.SearchStationsAsync(keyword, cancellationToken);
+        var videosTask = _youtubeService.SearchVideosAsync(keyword, cancellationToken);
+        var tvTask = _tvService.SearchChannelsAsync(keyword, cancellationToken);
 
         await Task.WhenAll(stationsTask, videosTask, tvTask).ConfigureAwait(false);
 

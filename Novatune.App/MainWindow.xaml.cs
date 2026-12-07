@@ -12,6 +12,7 @@ using Novatune.App.ViewModels;
 using Novatune.App.Views;
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -24,18 +25,23 @@ namespace Novatune.App;
 public sealed partial class MainWindow : Window
 {
     public MediaViewModel ViewModel { get; }
+    private readonly SearchService _searchService;
+    private readonly SettingsService _settingsService;
+    private readonly Visualizer.AudioCaptureService _audioCapture;
 
-    public MainWindow()
+    public MainWindow(MediaViewModel viewModel, SearchService searchService, SettingsService settingsService, Visualizer.AudioCaptureService audioCapture)
     {
         // services
-        ViewModel = App.Current.Services.GetService<MediaViewModel>()!;
-        var settingsService = App.Current.Services.GetService<SettingsService>()!;
+        ViewModel = viewModel;
+        _searchService = searchService;
+        _settingsService = settingsService;
+        _audioCapture = audioCapture;
         // app color
-        ApplyAccentResources(settingsService.Settings.AccentColor);
+        ApplyAccentResources(_settingsService.Settings.AccentColor);
 
         InitializeComponent();
         // theme
-        ApplyTheme(settingsService.Settings.Theme);
+        ApplyTheme(_settingsService.Settings.Theme);
         // title bar
         this.ExtendsContentIntoTitleBar = true;
         AppWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Tall;
@@ -51,8 +57,7 @@ public sealed partial class MainWindow : Window
                 bool minimized = w.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized };
                 bool visible = w.IsVisible && !minimized;
                 ViewModel.SetWindowVisible(visible);
-                App.Current.Services.GetService<Visualizer.AudioCaptureService>()?
-                    .SetWindowVisible(visible);
+                _audioCapture.SetWindowVisible(visible);
             }
         };
         this.CenterOnScreen();
@@ -285,7 +290,7 @@ public sealed partial class MainWindow : Window
             if (!ReferenceEquals(_searchCts, cts))
                 return;
 
-            var results = await SearchService.SearchAllAsync(sender.Text, token);
+            var results = await _searchService.SearchAllAsync(sender.Text, token);
             if (!ReferenceEquals(_searchCts, cts))
                 return;
 
@@ -371,45 +376,51 @@ public sealed partial class MainWindow : Window
 
     private async void Output_Box_Loaded(object _, RoutedEventArgs e)
     {
-        var devices = await DeviceInformation.FindAllAsync(MediaDevice.GetAudioRenderSelector());
-        var defaultId = MediaDevice.GetDefaultAudioRenderId(AudioDeviceRole.Default);
-        _defaultRenderId = defaultId;
-        ComboBoxItem? defaultItem = null;
-
-        if (Output_Box.Items.Count <= 0)
+        try
         {
-            foreach (var device in devices)
-            {
-                var item = new ComboBoxItem
-                {
-                    Content = device.Name,
-                    Tag = device
-                };
-                Output_Box.Items.Add(item);
+            var devices = await DeviceInformation.FindAllAsync(MediaDevice.GetAudioRenderSelector());
+            var defaultId = MediaDevice.GetDefaultAudioRenderId(AudioDeviceRole.Default);
+            _defaultRenderId = defaultId;
+            ComboBoxItem? defaultItem = null;
 
-                if (defaultItem is null &&
-                    string.Equals(device.Id, defaultId, StringComparison.OrdinalIgnoreCase))
+            if (Output_Box.Items.Count <= 0)
+            {
+                foreach (var device in devices)
                 {
-                    defaultItem = item;
+                    var item = new ComboBoxItem
+                    {
+                        Content = device.Name,
+                        Tag = device
+                    };
+                    Output_Box.Items.Add(item);
+
+                    if (defaultItem is null &&
+                        string.Equals(device.Id, defaultId, StringComparison.OrdinalIgnoreCase))
+                    {
+                        defaultItem = item;
+                    }
                 }
             }
-        }
 
-        if (defaultItem is not null)
-            Output_Box.SelectedItem = defaultItem;
+            if (defaultItem is not null)
+                Output_Box.SelectedItem = defaultItem;
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"Audio output enumeration failed: {ex.Message}");
+        }
     }
 
     private void Output_Box_SelectionChanged(object _, SelectionChangedEventArgs e)
     {
         if (Output_Box.SelectedItem is ComboBoxItem { Tag: DeviceInformation device })
         {
-            var captureService = App.Current.Services.GetService<Visualizer.AudioCaptureService>();
             var isDefault = string.Equals(device.Id, _defaultRenderId, StringComparison.OrdinalIgnoreCase);
-            captureService?.SetDevice(isDefault ? null : captureService.ResolveEndpointId(device.Id));
-            ViewModel.MediaPlayer.AudioDevice = device;
+            _audioCapture.SetDevice(isDefault ? null : _audioCapture.ResolveEndpointId(device.Id));
+            ViewModel.SetAudioDevice(device);
         }
     }
 
-    private void PlaybackSpeedSlider_ValueChanged(object _, RangeBaseValueChangedEventArgs e) => ViewModel.MediaPlayer.PlaybackSession.PlaybackRate = PlaybackSpeedSlider.Value;
+    private void PlaybackSpeedSlider_ValueChanged(object _, RangeBaseValueChangedEventArgs e) => ViewModel.SetPlaybackRate(PlaybackSpeedSlider.Value);
 
 }

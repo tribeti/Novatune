@@ -2,46 +2,36 @@ using Microsoft.Data.Sqlite;
 using Novatune.App.Models;
 using System;
 using System.Collections.Generic;
-using System.IO;
 
 namespace Novatune.App.Services;
 
 /// <summary>
-/// Static data-access layer for the media library (favourites + play history)
+/// Data-access layer for the media library (favourites + play history)
 /// stored in the same SQLite file as playlists: %LocalAppData%\Novatune\novatune.db
 ///
 /// Schema:
 ///   Favorites   — one row per favourited media (unique by Kind + SourcePathOrUrl)
 ///   PlayHistory — most recent plays, capped at HistoryCap rows
 /// </summary>
-public static class LibraryDatabase
+public class LibraryDatabase
 {
     /// <summary>Maximum number of play-history rows kept.</summary>
     public const int HistoryCap = 50;
 
-    private static readonly string _dbPath = BuildDbPath();
+    private readonly string _dbPath;
 
-    private static string BuildDbPath()
-    {
-        string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        string appFolder = Path.Combine(localAppData, "Novatune");
-        Directory.CreateDirectory(appFolder);
-        return Path.Combine(appFolder, "novatune.db");
-    }
+    /// <summary>Path injected by the composition root; tests can pass a temp file.</summary>
+    public LibraryDatabase(string dbPath) => _dbPath = dbPath;
 
-    private static SqliteConnection CreateConnection() => new($"Filename={_dbPath}");
+    private SqliteConnection CreateConnection() => SqliteConnections.Open(_dbPath);
 
     /// <summary>
     /// Creates the library tables if they don't already exist.
     /// Idempotent; safe to call on every app start alongside PlaylistDatabase.InitializeDatabase.
     /// </summary>
-    public static void InitializeDatabase()
+    public void InitializeDatabase()
     {
         using var db = CreateConnection();
-        db.Open();
-
-        using (var fkCmd = new SqliteCommand("PRAGMA foreign_keys=ON;", db))
-            fkCmd.ExecuteNonQuery();
 
         const string createFavorites =
             """
@@ -87,12 +77,11 @@ public static class LibraryDatabase
 
     #region Favorites
 
-    public static List<LibraryEntry> GetFavorites()
+    public List<LibraryEntry> GetFavorites()
     {
         var result = new List<LibraryEntry>();
 
         using var db = CreateConnection();
-        db.Open();
 
         using var cmd = new SqliteCommand(
             """
@@ -108,34 +97,38 @@ public static class LibraryDatabase
         return result;
     }
 
-    public static bool AddFavorite(LibraryEntry entry)
+    public bool AddFavorite(LibraryEntry entry)
     {
         ArgumentNullException.ThrowIfNull(entry);
 
         using var db = CreateConnection();
-        db.Open();
+        using var transaction = db.BeginTransaction();
 
         using var cmd = new SqliteCommand(
             """
             INSERT INTO Favorites (Kind, Title, Subtitle, SourcePathOrUrl, ThumbnailUrl, SavedAt)
             VALUES (@Kind, @Title, @Subtitle, @SourcePathOrUrl, @ThumbnailUrl, @SavedAt)
             ON CONFLICT(Kind, SourcePathOrUrl) DO NOTHING;
-            """, db);
+            """, db, transaction);
 
         BindEntry(cmd, entry);
-        return cmd.ExecuteNonQuery() > 0;
+        bool added = cmd.ExecuteNonQuery() > 0;
+        transaction.Commit();
+        return added;
     }
 
-    public static bool RemoveFavorite(SourceKind kind, string sourcePathOrUrl)
+    public bool RemoveFavorite(SourceKind kind, string sourcePathOrUrl)
     {
         using var db = CreateConnection();
-        db.Open();
+        using var transaction = db.BeginTransaction();
 
-        using var cmd = new SqliteCommand("DELETE FROM Favorites WHERE Kind = @Kind AND SourcePathOrUrl = @SourcePathOrUrl;", db);
+        using var cmd = new SqliteCommand("DELETE FROM Favorites WHERE Kind = @Kind AND SourcePathOrUrl = @SourcePathOrUrl;", db, transaction);
 
         cmd.Parameters.AddWithValue("@Kind", (int) kind);
         cmd.Parameters.AddWithValue("@SourcePathOrUrl", sourcePathOrUrl ?? string.Empty);
-        return cmd.ExecuteNonQuery() > 0;
+        bool removed = cmd.ExecuteNonQuery() > 0;
+        transaction.Commit();
+        return removed;
     }
 
     #endregion
@@ -145,20 +138,22 @@ public static class LibraryDatabase
     /// <summary>
     /// Records a play. Keeps at most one row per media: a replay removes the old
     /// row and re-inserts at the top with a fresh PlayedAt, then trims to HistoryCap.
+    /// Mirrored in-memory by LibraryViewModel.AddToRecent — keep the two rules in sync.
     /// </summary>
-    public static void AddHistory(LibraryEntry entry)
+    public void AddHistory(LibraryEntry entry)
     {
         ArgumentNullException.ThrowIfNull(entry);
 
         using var db = CreateConnection();
-        db.Open();
+        // replay must not lose the row between delete and insert
+        using var transaction = db.BeginTransaction();
 
         using (var cmd = new SqliteCommand(
             """
             DELETE FROM PlayHistory WHERE Kind = @Kind AND SourcePathOrUrl = @SourcePathOrUrl;
             INSERT INTO PlayHistory (Kind, Title, Subtitle, SourcePathOrUrl, ThumbnailUrl, PlayedAt)
             VALUES (@Kind, @Title, @Subtitle, @SourcePathOrUrl, @ThumbnailUrl, @PlayedAt);
-            """, db))
+            """, db, transaction))
         {
             BindEntry(cmd, entry, timestampName: "@PlayedAt");
             cmd.ExecuteNonQuery();
@@ -169,42 +164,45 @@ public static class LibraryDatabase
             DELETE FROM PlayHistory WHERE Id NOT IN (
                 SELECT Id FROM PlayHistory ORDER BY PlayedAt DESC, Id DESC LIMIT @Cap
             );
-            """, db))
+            """, db, transaction))
         {
             trimCmd.Parameters.AddWithValue("@Cap", HistoryCap);
             trimCmd.ExecuteNonQuery();
         }
+
+        transaction.Commit();
     }
 
     /// <summary>Deletes the play-history rows for one media.</summary>
-    public static void RemoveHistory(SourceKind kind, string sourcePathOrUrl)
+    public void RemoveHistory(SourceKind kind, string sourcePathOrUrl)
     {
         using var db = CreateConnection();
-        db.Open();
+        using var transaction = db.BeginTransaction();
 
         using var cmd = new SqliteCommand(
-            "DELETE FROM PlayHistory WHERE Kind = @Kind AND SourcePathOrUrl = @SourcePathOrUrl;", db);
+            "DELETE FROM PlayHistory WHERE Kind = @Kind AND SourcePathOrUrl = @SourcePathOrUrl;", db, transaction);
         cmd.Parameters.AddWithValue("@Kind", (int) kind);
         cmd.Parameters.AddWithValue("@SourcePathOrUrl", sourcePathOrUrl);
         cmd.ExecuteNonQuery();
+        transaction.Commit();
     }
 
     /// <summary>Deletes every play-history row.</summary>
-    public static void ClearHistory()
+    public void ClearHistory()
     {
         using var db = CreateConnection();
-        db.Open();
+        using var transaction = db.BeginTransaction();
 
-        using var cmd = new SqliteCommand("DELETE FROM PlayHistory;", db);
+        using var cmd = new SqliteCommand("DELETE FROM PlayHistory;", db, transaction);
         cmd.ExecuteNonQuery();
+        transaction.Commit();
     }
 
-    public static List<LibraryEntry> GetHistory(int limit = HistoryCap)
+    public List<LibraryEntry> GetHistory(int limit = HistoryCap)
     {
         var result = new List<LibraryEntry>();
 
         using var db = CreateConnection();
-        db.Open();
 
         using var cmd = new SqliteCommand(
             """

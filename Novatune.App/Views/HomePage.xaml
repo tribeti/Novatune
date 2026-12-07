@@ -25,12 +25,10 @@
                     x:Uid="AddMediaButton"
                     Margin="8"
                     AutomationProperties.AutomationId="AddMedia"
-                    AutomationProperties.Name="Add local media"
                     Command="{x:Bind ViewModel.AddLocalMediaCommand}"
                     RelativePanel.AlignLeftWithPanel="True"
                     RelativePanel.AlignTopWithPanel="True"
-                    Style="{StaticResource IconOnlyButtonStyle}"
-                    ToolTipService.ToolTip="Add local media">
+                    Style="{StaticResource IconOnlyButtonStyle}">
                     <FontIcon Glyph="&#xE8B7;" />
                 </Button>
 
@@ -39,12 +37,10 @@
                     x:Uid="ClearListButton"
                     Margin="8"
                     AutomationProperties.AutomationId="ClearList"
-                    AutomationProperties.Name="Clear Playlist"
                     Click="ClearList_Click"
                     RelativePanel.AlignRightWithPanel="True"
                     RelativePanel.AlignTopWithPanel="True"
-                    Style="{StaticResource IconOnlyButtonStyle}"
-                    ToolTipService.ToolTip="Clear Playlist">
+                    Style="{StaticResource IconOnlyButtonStyle}">
                     <FontIcon Glyph="&#xE894;" />
                 </Button>
 

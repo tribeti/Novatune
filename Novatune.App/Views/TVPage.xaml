@@ -31,12 +31,10 @@
                     x:Uid="ClearListButton"
                     Margin="8"
                     AutomationProperties.AutomationId="ClearList"
-                    AutomationProperties.Name="Clear Playlist"
                     Click="ClearList_Click"
                     RelativePanel.AlignRightWithPanel="True"
                     RelativePanel.AlignTopWithPanel="True"
-                    Style="{StaticResource IconOnlyButtonStyle}"
-                    ToolTipService.ToolTip="Clear Playlist">
+                    Style="{StaticResource IconOnlyButtonStyle}">
                     <FontIcon Glyph="&#xE894;" />
                 </Button>
 

@@ -31,6 +31,9 @@ public sealed partial class QueueList : UserControl
         set => SetValue(SelectedTrackProperty, value);
     }
 
+    private readonly MediaViewModel _mediaViewModel = App.Current.Services.GetRequiredService<MediaViewModel>();
+    private readonly LibraryViewModel _libraryViewModel = App.Current.Services.GetRequiredService<LibraryViewModel>();
+
     public QueueList()
     {
         InitializeComponent();
@@ -39,19 +42,19 @@ public sealed partial class QueueList : UserControl
     private void Queue_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (sender is ListView listView && listView.SelectedItem is MediaItem selectedTrack)
-            App.Current.Services.GetRequiredService<MediaViewModel>().PlayTrack(selectedTrack);
+            _mediaViewModel.PlayTrack(selectedTrack);
     }
 
     private void RemoveItem_Click(object sender, RoutedEventArgs e)
     {
         if (sender is FrameworkElement { DataContext: MediaItem item })
-            App.Current.Services.GetRequiredService<MediaViewModel>().RemoveMedia(item);
+            _mediaViewModel.RemoveMedia(item);
     }
 
     private void FavoriteItem_Click(object sender, RoutedEventArgs e)
     {
         if (sender is FrameworkElement { DataContext: MediaItem item })
-            _ = App.Current.Services.GetRequiredService<LibraryViewModel>().ToggleFavoriteAsync(item);
+            _ = _libraryViewModel.ToggleFavoriteAsync(item);
     }
 
     public static string FavoriteGlyph(bool isFavorite) => isFavorite ? "\uEB52" : "\uEB51";

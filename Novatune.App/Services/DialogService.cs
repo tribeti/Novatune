@@ -9,11 +9,11 @@ namespace Novatune.App.Services;
 
 public sealed class DialogService
 {
-    private static readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly SemaphoreSlim _gate = new(1, 1);
 
-    private static XamlRoot Root => App.Current.MainWindow!.Content.XamlRoot;
+    private XamlRoot Root => App.Current.MainWindow!.Content.XamlRoot;
 
-    public static async Task ShowErrorAsync(string message, string? title = null)
+    public async Task ShowErrorAsync(string message, string? title = null)
     {
         await ShowAsync(() => new ContentDialog
         {
@@ -24,7 +24,7 @@ public sealed class DialogService
         });
     }
 
-    public static async Task<bool> ShowConfirmAsync(string title, string message, string primaryText, string closeText)
+    public async Task<bool> ShowConfirmAsync(string title, string message, string primaryText, string closeText)
     {
         var result = await ShowAsync(() => new ContentDialog
         {
@@ -38,7 +38,7 @@ public sealed class DialogService
         return result == ContentDialogResult.Primary;
     }
 
-    public static async Task<string?> ShowInputAsync(string title, string placeholder, string primaryText, string closeText)
+    public async Task<string?> ShowInputAsync(string title, string placeholder, string primaryText, string closeText)
     {
         var inputBox = new TextBox
         {
@@ -64,7 +64,7 @@ public sealed class DialogService
         return string.IsNullOrWhiteSpace(text) ? null : text;
     }
 
-    public static async Task<LoadingDialog> ShowLoadingAsync(string title)
+    public async Task<LoadingDialog> ShowLoadingAsync(string title)
     {
         await _gate.WaitAsync();
         try
@@ -75,7 +75,7 @@ public sealed class DialogService
                 Content = new ProgressRing { IsActive = true, Width = 48, Height = 48 },
                 XamlRoot = Root,
             };
-            return new LoadingDialog(dialog, dialog.ShowAsync());
+            return new LoadingDialog(dialog, dialog.ShowAsync(), _gate);
         }
         catch
         {
@@ -84,7 +84,7 @@ public sealed class DialogService
         }
     }
 
-    private static async Task<ContentDialogResult> ShowAsync(Func<ContentDialog> create)
+    private async Task<ContentDialogResult> ShowAsync(Func<ContentDialog> create)
     {
         await _gate.WaitAsync();
         try
@@ -98,7 +98,7 @@ public sealed class DialogService
         }
     }
 
-    public sealed class LoadingDialog(ContentDialog dialog, IAsyncOperation<ContentDialogResult> operation)
+    public sealed class LoadingDialog(ContentDialog dialog, IAsyncOperation<ContentDialogResult> operation, SemaphoreSlim gate)
     {
         private bool _closed;
 
@@ -115,7 +115,7 @@ public sealed class DialogService
             }
             finally
             {
-                _gate.Release();
+                gate.Release();
             }
         }
     }

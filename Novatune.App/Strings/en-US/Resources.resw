@@ -354,6 +354,9 @@
   <data name="Dialog_ImportingPlaylist" xml:space="preserve">
     <value>Importing playlist...</value>
   </data>
+  <data name="Dialog_LoadLibraryFailed" xml:space="preserve">
+    <value>Failed to load library data. Favourites, history and playlists may be unavailable.</value>
+  </data>
   <data name="Dialog_Error" xml:space="preserve">
     <value>Error</value>
   </data>
@@ -388,6 +391,9 @@ Please include these details when reporting this issue.</value>
   </data>
   <data name="Dialog_FailedToRefreshPlaylist" xml:space="preserve">
     <value>Failed to refresh playlist. Please try again later.</value>
+  </data>
+  <data name="Dialog_RemovePlaylistFailed" xml:space="preserve">
+    <value>Failed to remove playlist: {0}</value>
   </data>
   <data name="Dialog_RefreshFailed" xml:space="preserve">
     <value>Refresh failed: {0}</value>
