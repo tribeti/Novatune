@@ -21,12 +21,16 @@
 
 ## ✨ Features
 
-- **Local Media Playback**: Play audio (`.mp3`, `.flac`) and video (`.mp4`, `.wmv`, `.mkv`) files, automatically extract ID3/music metadata and album art thumbnails, and manage your current playback queue.
-- **YouTube Streaming & Playlists**: Search songs and videos with instant query suggestions, stream high-bitrate audio in the background, and import YouTube playlists with persistent local storage and auto-sync.
-- **Online Radio Stations**: Discover and tune into thousands of worldwide live radio stations powered by the Radio Browser API.
-- **IPTV & Live TV Broadcasting**: Stream live television channels directly with support for HLS adaptive streams.
-- **Modern Windows 11 UI**: Fluent Design featuring native Mica backdrop, dark/light theme integration, animated visual icons, and responsive layouts.
-- **System Tray**: Minimize-to-tray on close, and quick tray context menu (`Open` / `Quit`).
+- **Local Media Playback**: Play your audio files (`.mp3`, `.flac`) with automatic metadata and album art extraction, and manage a playback queue.
+- **YouTube Streaming & Playlists**: Search songs and videos with instant suggestions, listen in the background, and import YouTube playlists that are saved locally and kept in sync.
+- **Online Radio Stations**: Tune into thousands of live radio stations from all around the world.
+- **IPTV & Live TV**: Watch live television channels with smooth adaptive streaming.
+- **Library — Favorites & History**: Save favorite tracks and look back at your listening history, across local files, YouTube, radio and TV.
+- **Real-time Visualizer**: A spectrum and waveform display that reacts to your music, with beat detection.
+- **Discord Presence**: Let Discord show what you're listening to (can be turned off in Settings).
+- **Two Languages**: English and Vietnamese, switchable in Settings.
+- **Modern Windows 11 UI**: Fluent design with Mica backdrop, dark/light theme, customizable accent colors, and responsive layouts.
+- **System Tray**: Optionally minimize to tray when you close the window, with a quick tray menu (`Open` / `Quit`).
 ---
 
 ## Tech stack
@@ -38,6 +42,12 @@
   - [YoutubeExplode](https://github.com/Tyrrrz/YoutubeExplode) – YouTube metadata extraction, playlist retrieval & audio stream extraction
   - [Radio Browser API](https://www.radio-browser.info/) – Worldwide live radio directory with mirror pooling
   - IPTV Stream Resolver – Live TV channel streaming & playback
+- **Audio & Visualization**:
+  - [NAudio](https://github.com/naudio/NAudio) – Audio capture & DSP (FFT spectrum analysis)
+  - [Win2D](https://github.com/microsoft/Win2D) – GPU-accelerated visualizer rendering
+- **Data & Integration**:
+  - [Microsoft.Data.Sqlite](https://github.com/dotnet/Sqlite) – Local library (favorites & history) storage
+  - [DiscordRPC](https://github.com/Lachee/discord-rpc-csharp) – Discord Rich Presence integration
 ---
 
 ## Getting Started
@@ -85,6 +95,10 @@ Special thanks to the authors and maintainers of the following open-source proje
 | [CommunityToolkit.WinUI](https://github.com/CommunityToolkit/WindowsCommunityToolkit) | Microsoft & CommunityToolkit | MIT | UI controls & visual tree extensions |
 | [WinUIEx](https://github.com/dotMorten/WinUIEx) | Morten Nielsen | MIT | Windowing, window management & system tray extensions |
 | [YoutubeExplode](https://github.com/Tyrrrz/YoutubeExplode) | Alexey Golub (Tyrrrz) | MIT | YouTube stream & metadata extraction |
+| [NAudio](https://github.com/naudio/NAudio) | Mark Heath & contributors | MIT | Audio capture, playback & DSP |
+| [Win2D](https://github.com/microsoft/Win2D) | Microsoft | MIT | GPU-accelerated 2D graphics rendering |
+| [Microsoft.Data.Sqlite](https://github.com/dotnet/Sqlite) | Microsoft | MIT | Lightweight local SQLite database |
+| [DiscordRPC](https://github.com/Lachee/discord-rpc-csharp) | Lachee & contributors | MIT | Discord Rich Presence client |
 | [Microsoft.WindowsAppSDK](https://github.com/microsoft/WindowsAppSDK) | Microsoft | MIT | Windows App SDK / WinUI 3 UI components |
 
 > For a full list of third-party libraries and dependencies, see [THIRD_PARTY_CREDITS.md](THIRD_PARTY_CREDITS.md).

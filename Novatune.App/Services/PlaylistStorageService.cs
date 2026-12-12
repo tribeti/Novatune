@@ -8,10 +8,13 @@ using System.Threading.Tasks;
 
 namespace Novatune.App.Services;
 
-public class PlaylistStorageService
+public class PlaylistStorageService(PlaylistDatabase database, YoutubeService youtubeService)
 {
     private const int RefreshConcurrency = 2;
+    private static readonly TimeSpan RefreshInterval = TimeSpan.FromHours(24);
     private readonly SemaphoreSlim _semaphore = new(1, 1);
+    private readonly PlaylistDatabase _database = database;
+    private readonly YoutubeService _youtubeService = youtubeService;
     private List<YoutubePlaylist> _playlists = [];
     private bool _isLoaded;
     private bool _refreshStarted;
@@ -33,6 +36,7 @@ public class PlaylistStorageService
             _refreshStarted = true;
 
             var snapshot = _playlists
+                .Where(p => p.LastRefreshedAt is null || DateTime.UtcNow - p.LastRefreshedAt.Value > RefreshInterval)
                 .Select(p => new PlaylistRefreshTarget(p.PlaylistId, p.PlaylistUrl))
                 .Where(p => !string.IsNullOrWhiteSpace(p.PlaylistUrl))
                 .ToList();
@@ -47,71 +51,57 @@ public class PlaylistStorageService
 
     public async Task LoadAsync()
     {
-        await _semaphore.WaitAsync().ConfigureAwait(false);
-        try
-        {
-            if (_isLoaded)
-                return;
+        if (_isLoaded)
+            return;
 
-            try
-            {
-                _playlists = await Task.Run(PlaylistDatabase.GetAllPlaylists).ConfigureAwait(false);
-                _isLoaded = true;
-            }
-            catch (Exception ex)
-            {
-                Debug.WriteLine($"Failed to load playlists from DB: {ex.Message}");
-                _playlists = [];
-            }
-        }
-        finally
-        {
-            _semaphore.Release();
-        }
+        _playlists = await DbExecution.TryRunAsync(
+            _semaphore, "load playlists from DB",
+            () => _isLoaded ? _playlists : LoadFromDb(),
+            onSuccess: null,
+            fallback: []).ConfigureAwait(false);
     }
 
-    public Task SaveAsync() => Task.CompletedTask;
+    private List<YoutubePlaylist> LoadFromDb()
+    {
+        _database.InitializeDatabase();
+        var playlists = _database.GetAllPlaylists();
+        _isLoaded = true;
+        return playlists;
+    }
 
     public async Task AddAsync(YoutubePlaylist playlist)
     {
-        await _semaphore.WaitAsync().ConfigureAwait(false);
-        try
-        {
-            await Task.Run(() => PlaylistDatabase.UpsertPlaylist(playlist)).ConfigureAwait(false);
-            int index = _playlists.FindIndex(p => p.PlaylistId == playlist.PlaylistId);
-            if (index >= 0)
-                _playlists[index] = playlist;
-            else
-                _playlists.Add(playlist);
-        }
-        catch (Exception ex)
-        {
-            Debug.WriteLine($"Failed to add playlist to DB: {ex.Message}");
-            throw;
-        }
-        finally
-        {
-            _semaphore.Release();
-        }
+        await LoadAsync().ConfigureAwait(false);
+
+        await DbExecution.RunAsync(
+            _semaphore, "add playlist to DB",
+            () =>
+            {
+                _database.UpsertPlaylist(playlist);
+                return true;
+            },
+            _ =>
+            {
+                int index = _playlists.FindIndex(p => p.PlaylistId == playlist.PlaylistId);
+                if (index >= 0)
+                    _playlists[index] = playlist;
+                else
+                    _playlists.Add(playlist);
+            }).ConfigureAwait(false);
     }
 
     public async Task RemoveAsync(string playlistId)
     {
-        await _semaphore.WaitAsync().ConfigureAwait(false);
-        try
-        {
-            await Task.Run(() => PlaylistDatabase.DeletePlaylist(playlistId)).ConfigureAwait(false);
-            _playlists.RemoveAll(p => p.PlaylistId == playlistId);
-        }
-        catch (Exception ex)
-        {
-            Debug.WriteLine($"Failed to remove playlist from DB: {ex.Message}");
-            throw;
-        }
-        finally
-        {
-            _semaphore.Release();
-        }
+        await LoadAsync().ConfigureAwait(false);
+
+        await DbExecution.RunAsync(
+            _semaphore, "remove playlist from DB",
+            () =>
+            {
+                _database.DeletePlaylist(playlistId);
+                return true;
+            },
+            _ => _playlists.RemoveAll(p => p.PlaylistId == playlistId)).ConfigureAwait(false);
     }
 
     private async Task RefreshAllFromYouTubeAsync(IReadOnlyList<PlaylistRefreshTarget> snapshot)
@@ -126,7 +116,7 @@ public class PlaylistStorageService
             await throttler.WaitAsync().ConfigureAwait(false);
             try
             {
-                var refreshedPlaylist = await YoutubeService.GetPlaylistAsync(target.PlaylistUrl)
+                var refreshedPlaylist = await _youtubeService.GetPlaylistAsync(target.PlaylistUrl)
                     .ConfigureAwait(false);
 
                 return new PlaylistRefreshResult(target.PlaylistId, refreshedPlaylist);
@@ -166,11 +156,7 @@ public class PlaylistStorageService
 
             if (applied.Count > 0)
             {
-                await Task.Run(() =>
-                {
-                    foreach (var p in applied)
-                        PlaylistDatabase.UpsertPlaylist(p);
-                }).ConfigureAwait(false);
+                await Task.Run(() => _database.UpsertPlaylists(applied)).ConfigureAwait(false);
             }
         }
         finally

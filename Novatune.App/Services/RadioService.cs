@@ -13,9 +13,9 @@ using System.Threading.Tasks;
 
 namespace Novatune.App.Services;
 
-public static class RadioService
+public sealed class RadioService
 {
-    private static readonly HttpClient _http = new(new SocketsHttpHandler
+    private readonly HttpClient _http = new(new SocketsHttpHandler
     {
         PooledConnectionLifetime = TimeSpan.FromMinutes(5),
         AutomaticDecompression = DecompressionMethods.All
@@ -25,21 +25,21 @@ public static class RadioService
         Timeout = TimeSpan.FromSeconds(15)
     };
 
-    private static List<string> _cachedServers = [];
-    private static DateTime _cacheExpiry = DateTime.MinValue;
-    private static readonly SemaphoreSlim _serverSemaphore = new(1, 1);
+    private List<string> _cachedServers = [];
+    private DateTime _cacheExpiry = DateTime.MinValue;
+    private readonly SemaphoreSlim _serverSemaphore = new(1, 1);
 
-    private static readonly MemoryCache _searchCache = new(new MemoryCacheOptions
+    private readonly MemoryCache _searchCache = new(new MemoryCacheOptions
     {
         SizeLimit = 100
     });
 
-    static RadioService()
+    public RadioService()
     {
         _http.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "Novatune/1.0 (mailto:contact@novatune.app)");
     }
 
-    private static async Task<List<string>> GetRadioBrowserServersAsync(CancellationToken ct = default)
+    private async Task<List<string>> GetRadioBrowserServersAsync(CancellationToken ct = default)
     {
         if (_cachedServers.Count > 0 && DateTime.UtcNow < _cacheExpiry)
             return _cachedServers;
@@ -89,7 +89,7 @@ public static class RadioService
         }
     }
 
-    public static async Task<List<RadioItem>> SearchStationsAsync(string keyword, CancellationToken cancellationToken = default)
+    public async Task<List<RadioItem>> SearchStationsAsync(string keyword, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(keyword))
             return [];
